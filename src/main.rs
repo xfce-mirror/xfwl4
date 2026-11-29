@@ -94,6 +94,8 @@ fn run_compositor(cli: Cli) -> anyhow::Result<()> {
         .ok()
         .flatten();
 
+    env::wait_for_vt_switch();
+
     #[cfg(feature = "profile-with-tracy")]
     profiling::tracy_client::Client::start();
 

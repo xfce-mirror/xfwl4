@@ -18,10 +18,13 @@
 use std::{
     env::{self, VarError},
     ffi::OsStr,
+    fs,
     io::ErrorKind,
     os::unix::process::CommandExt,
     path::PathBuf,
     process::{Child, Command},
+    thread,
+    time::{Duration, Instant},
 };
 
 use anyhow::Context;
@@ -218,6 +221,39 @@ pub unsafe fn extract_notify_fd_from_env() -> anyhow::Result<Option<std::os::fd:
                 Err(err) => Err(anyhow!("Failed to parse the value of the NOTIFY_FD env var: {err}")),
                 Ok(notify_fd) if notify_fd < 0 => Err(anyhow!("NOTIFY_FD is invalid ({notify_fd})")),
                 Ok(notify_fd) => Ok(Some(notify_fd)),
+            }
+        }
+    }
+}
+
+// Workaround for https://github.com/canonical/lightdm/issues/63
+pub fn wait_for_vt_switch() {
+    const ACTIVE_TTY_FILE: &str = "/sys/devices/virtual/tty/tty0/active";
+    const MAX_WAIT_TIME: Duration = Duration::from_secs(1);
+    const SLEEP_TIME: Duration = Duration::from_millis(10);
+
+    let path = PathBuf::from(ACTIVE_TTY_FILE);
+
+    if let Ok(vt_num) = env::var("XDG_VTNR")
+        && let Ok(vt_num) = vt_num.parse::<u32>()
+        && path.exists()
+    {
+        let start = Instant::now();
+        while start.elapsed() < MAX_WAIT_TIME {
+            if let Ok(active_tty) = fs::read_to_string(&path)
+                && active_tty.starts_with("tty")
+                && let Ok(active_vt) = active_tty.chars().skip(3).collect::<String>().trim().parse::<u32>()
+            {
+                if active_vt == vt_num {
+                    tracing::debug!("Active VT matches");
+                    break;
+                } else {
+                    tracing::debug!("Active VT is {active_vt}; waiting for {vt_num}",);
+                    thread::sleep(SLEEP_TIME);
+                }
+            } else {
+                tracing::debug!("Failed to read from {ACTIVE_TTY_FILE}; continuing anyway");
+                break;
             }
         }
     }
