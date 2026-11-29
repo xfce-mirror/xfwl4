@@ -190,11 +190,7 @@ fn run_main_loop<BackendData: Backend + 'static>(init_data: InitData<'_, Backend
     if state.backend_type() == BackendType::Tty
         && let Some(notify_fd) = notify_fd
     {
-        // SAFETY: This may not be safe, as we have to trust the parent process that the FD is
-        // valid and open.
-        unsafe {
-            env::notify_fd(notify_fd);
-        }
+        env::notify_fd(notify_fd);
     }
 
     info!("Initialization completed, starting the main loop.");

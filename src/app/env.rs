@@ -216,6 +216,7 @@ pub unsafe fn extract_notify_fd_from_env() -> anyhow::Result<Option<std::os::fd:
 
             match notify_fd.parse() {
                 Err(err) => Err(anyhow!("Failed to parse the value of the NOTIFY_FD env var: {err}")),
+                Ok(notify_fd) if notify_fd < 0 => Err(anyhow!("NOTIFY_FD is invalid ({notify_fd})")),
                 Ok(notify_fd) => Ok(Some(notify_fd)),
             }
         }
@@ -252,14 +253,32 @@ where
 }
 
 #[cfg(feature = "udev")]
-pub unsafe fn notify_fd(notify_fd: std::os::fd::RawFd) {
-    use std::{fs::File, io::Write, os::fd::FromRawFd};
+pub fn notify_fd(notify_fd: std::os::fd::RawFd) {
+    use std::os::fd::BorrowedFd;
 
-    // SAFETY: This may not be safe, as we have to trust the parent process that
-    // the FD is valid and open.
-    let mut notify = unsafe { File::from_raw_fd(notify_fd) };
-    if let Err(err) = notify.write_all(b"READY=1\n") {
-        warn!("Failed to write to notify FD: {err}");
+    const NOTIFY_READY_DATA: &[u8] = b"READY=1\n";
+    const RETRY_ERROR_KINDS: &[ErrorKind] = &[ErrorKind::Interrupted, ErrorKind::WouldBlock];
+
+    if notify_fd >= 0 {
+        // SAFETY: No one else is touching this FD, so it will remain open.
+        let fd = unsafe { BorrowedFd::borrow_raw(notify_fd) };
+
+        let mut written = 0;
+        loop {
+            match rustix::io::write(fd, &NOTIFY_READY_DATA[written..]) {
+                Ok(new_written) if new_written + written == NOTIFY_READY_DATA.len() => break,
+                Ok(new_written) => written += new_written,
+                Err(err) if RETRY_ERROR_KINDS.contains(&err.kind()) => (),
+                Err(err) => {
+                    warn!("Failed to write to notify FD: {err}");
+                    break;
+                }
+            }
+        }
+
+        // SAFETY: We can't actually be fully sure that `notify_fd` is valid, but it's at least >= 0,
+        // and calling close on an invalid FD actually can't hurt.
+        unsafe { rustix::io::close(notify_fd) };
     }
 }
 
