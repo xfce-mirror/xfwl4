@@ -27,7 +27,7 @@ msgstr "Sessiō Xfce (Wayland)"
 
 #: resources/xfwl4.desktop.in:4
 msgid "The Xfce Desktop Environment, Wayland Edition"
-msgstr "Xfce Ambītus mēnsae, Wayland Versiō"
+msgstr "Ambitus mēnsae Xfce, versiō Wayland"
 
 #: src/core/shell/mod.rs:704
 msgid "Application Unresponsive"
@@ -59,7 +59,7 @@ msgstr "Ad īconem _redūce"
 
 #: src/ui/window_menu.rs:119
 msgid "Minimize _Other Windows"
-msgstr "Ad īconem r_edūce cēterās fenestrās"
+msgstr "Ad īconem redūce cēterās _fenestrās"
 
 #: src/ui/window_menu.rs:126
 msgid "_Move"
@@ -83,43 +83,43 @@ msgstr "Semper _infrā cēterās fenestrās"
 
 #: src/ui/window_menu.rs:175
 msgid "Roll Window Up"
-msgstr "Fenestram sursum convolvē"
+msgstr "Fenestram sūrsum convolvē"
 
 #: src/ui/window_menu.rs:176
 msgid "Roll Window Down"
-msgstr "Fenestram dēvolve"
+msgstr "Fenestram dēorsum dēvolve"
 
 #: src/ui/window_menu.rs:185
 msgid "_Fullscreen"
-msgstr "Plēnum scrīnium"
+msgstr "Plēnum scrī_nium"
 
 #: src/ui/window_menu.rs:186
 msgid "Un_fullscreen"
-msgstr "Ex modō plēnī scrīniī exī"
+msgstr "Ex modō plēnī scrīniī e_xī"
 
 #: src/ui/window_menu.rs:197
 msgid "Always on _Visible Workspace"
-msgstr "Semper in _āreā labōris vīsibilī"
+msgstr "Semper in āreā _labōris vīsibilī"
 
 #: src/ui/window_menu.rs:205
 msgid "Move to Another _Workspace"
-msgstr "Movē ad āream labōris _aliam"
+msgstr "Mo_vē ad āream labōris aliam"
 
 #: src/ui/window_menu.rs:228
 msgid "Monitor Left"
-msgstr "Mōnitōrium sinistrum"
+msgstr "Monitōrium sinistrum"
 
 #: src/ui/window_menu.rs:229
 msgid "Monitor Right"
-msgstr "Mōnitōrium dextrum"
+msgstr "Monitōrium dextrum"
 
 #: src/ui/window_menu.rs:230
 msgid "Monitor Up"
-msgstr "Mōnitōrium superius"
+msgstr "Monitōrium superius"
 
 #: src/ui/window_menu.rs:231
 msgid "Monitor Down"
-msgstr "Mōnitōrium inferius"
+msgstr "Monitōrium inferius"
 
 #: src/ui/window_menu.rs:253
 msgid "_Close"
