@@ -47,7 +47,7 @@ pub unsafe fn init_environment() -> anyhow::Result<()> {
 
     let home = env::home_dir().context("Unable to determine home directory")?;
 
-    fn set_if_unset(varname: &str, val_if_unset: impl FnOnce() -> PathBuf) {
+    fn set_if_unset<S: AsRef<OsStr>>(varname: &str, val_if_unset: impl FnOnce() -> S) {
         if let Err(VarError::NotPresent) = env::var(varname) {
             let value = val_if_unset();
             // SAFETY: This is safe if the function's safety constraints are met.
@@ -142,6 +142,10 @@ pub unsafe fn init_environment() -> anyhow::Result<()> {
 
         data_dirs
     });
+
+    set_if_unset("GDK_BACKEND", || "wayland,x11");
+    set_if_unset("QT_QPA_PLATFORM", || "wayland");
+    set_if_unset("CLUTTER_BACKEND", || "gdk");
 
     let new_xfce4_session_compositor = match env::var("XFCE4_SESSION_COMPOSITOR") {
         Err(_) => Some("xfwl4"),
