@@ -13,6 +13,11 @@ i18n.merge_file(
 )
 
 install_data(
+  'xfce4-xfwl4.svg',
+  install_dir: get_option('prefix') / get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps',
+)
+
+install_data(
   'defaults',
   install_dir: get_option('prefix') / get_option('datadir') / 'xfce4' / 'xfwl4',
 )
