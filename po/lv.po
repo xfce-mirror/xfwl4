@@ -92,7 +92,7 @@ msgstr "Atrullēt logu"
 
 #: src/ui/window_menu.rs:185
 msgid "_Fullscreen"
-msgstr "Pilnekrāna _režīms"
+msgstr "Pilnek_rāns"
 
 #: src/ui/window_menu.rs:186
 msgid "Un_fullscreen"
