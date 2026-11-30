@@ -191,37 +191,29 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     }
 
     pub(in crate::core) fn ensure_layer_initial_configure(&mut self, surface: &WlSurface) {
-        let output = self
-            .core
-            .workspace_manager
-            .outputs()
-            .find(|o| {
+        if let Some((layer, output)) = {
+            self.core.workspace_manager.outputs().find_map(|o| {
                 let map = layer_map_for_output(o);
-                map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some()
+                map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+                    .map(|layer| (layer.clone(), o.clone()))
             })
-            .cloned();
-
-        if let Some(output) = output {
-            let mut map = layer_map_for_output(&output);
-
-            // arrange the layers before sending the initial configure
-            // to respect any size the client may have sent
-            let layout_changed = map.arrange();
+        } {
+            let layout_changed = {
+                // arrange the layers before sending the initial configure
+                // to respect any size the client may have sent
+                let mut map = layer_map_for_output(&output);
+                map.arrange()
+            };
 
             // Sends the initial configure, and also catches up a surface that was configured from
             // a guessed size while it had no output to be arranged on.
-            if let Some(layer) = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL) {
-                layer.layer_surface().send_pending_configure();
-            }
+            layer.layer_surface().send_pending_configure();
 
+            let bbox = layer.bbox();
             // A layer is arranged from the size it asked for, before it has a buffer to be found
             // under the pointer at all, so the commit that finally gives it one usually leaves the
             // arrangement alone while still changing what the pointer is over.
-            let bbox_changed = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some_and(|layer| {
-                let bbox = layer.bbox();
-                layer.user_data().get_or_insert(LastLayerBbox::default).0.replace(Some(bbox)) != Some(bbox)
-            });
-            drop(map);
+            let bbox_changed = layer.user_data().get_or_insert(LastLayerBbox::default).0.replace(Some(bbox)) != Some(bbox);
 
             if layout_changed || bbox_changed {
                 self.core.set_pointer_focus_dirty();
