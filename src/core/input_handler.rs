@@ -81,7 +81,7 @@ use crate::{
     },
     core::{
         config::{IGNORED_MODIFIERS, ShortcutKey, WmShortcutAction},
-        cycle::{CyclingPhase, SwitchScope},
+        cycle::SwitchScope,
         edge::{EdgeResistanceState, ScreenEdge},
         focus::{KeyboardFocusTarget, PointerFocusTarget},
         handlers::xfwl4_compositor_ui::ActionLocation,
@@ -2061,7 +2061,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             Some(KeyAction::VtSwitch((keysym.raw() - xkb::KEY_XF86Switch_VT_1 + 1) as i32))
         } else if scope == ShortcutScope::ReservedOnly {
             None
-        } else if self.core.cycling_state.cycling_phase() == CyclingPhase::None {
+        } else if self.core.seat.get_keyboard().is_some_and(|keyboard| !keyboard.is_grabbed()) {
             #[allow(clippy::manual_map)]
             if let Some(action) = self.resolve_configured_wm_shortcut_action(modifier_mask, keysym) {
                 match action {
@@ -2070,10 +2070,10 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                     | WmShortcutAction::Left
                     | WmShortcutAction::Right
                     | WmShortcutAction::Cancel => {
-                        // These actions are only handled if the compositor is in a
-                        // particular state, like the tabwin is up, or a
-                        // keyboard-interactive resize or move is active.  Otherwise,
-                        // these keys need to be passed to the focused client.
+                        // These actions are only handled if the compositor is in a particular
+                        // state, like the tabwin is up, or a keyboard-interactive resize or move
+                        // is active.  In those cases, the relevant grab will handle them;
+                        // otherwise, these keys need to be passed to the focused client.
                         None
                     }
                     _ => Some(KeyAction::WmAction(action)),
@@ -2088,8 +2088,9 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 None
             }
         } else {
-            // We don't handle any other keybindings when cycling windows; the tabwin grab handles
-            // all events.
+            // When a grab is active, we don't handle any other keybindings aside from Quit and the
+            // VtSwitch bindings.  Any active grab is responsible for processing and triggering
+            // keybindings if it wants to.
             None
         }
     }
