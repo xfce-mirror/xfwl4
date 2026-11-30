@@ -15,25 +15,42 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use smithay::{
-    desktop::{LayerSurface, WindowSurfaceType, layer_map_for_output},
+    desktop::{LayerSurface, WindowSurfaceType, find_popup_root_surface, layer_map_for_output},
     output::{Output, WeakOutput},
-    reexports::wayland_server::protocol::{wl_output, wl_surface::WlSurface},
-    utils::{Logical, Rectangle},
-    wayland::shell::{
-        wlr_layer::{KeyboardInteractivity, Layer, LayerSurface as WlrLayerSurface, WlrLayerShellHandler, WlrLayerShellState},
-        xdg::PopupSurface,
+    reexports::wayland_server::{
+        Resource,
+        protocol::{wl_output, wl_surface::WlSurface},
+    },
+    utils::{IsAlive, Logical, Rectangle, SERIAL_COUNTER},
+    wayland::{
+        seat::WaylandFocus,
+        shell::{
+            wlr_layer::{KeyboardInteractivity, Layer, LayerSurface as WlrLayerSurface, WlrLayerShellHandler, WlrLayerShellState},
+            xdg::PopupSurface,
+        },
     },
 };
 
-use crate::{backend::Backend, core::state::Xfwl4State};
+use crate::{
+    backend::Backend,
+    core::{focus::KeyboardFocusTarget, state::Xfwl4State},
+};
 
+#[derive(Debug, Default)]
+struct LayerMapped(Cell<bool>);
 #[derive(Debug, Default)]
 struct LastLayerBbox(Cell<Option<Rectangle<i32, Logical>>>);
 #[derive(Debug, Default)]
 struct RequestedOutput(Option<WeakOutput>);
+#[derive(Debug, Default)]
+struct LayerPreviousFocus(RefCell<Option<KeyboardFocusTarget>>);
+
+pub(in crate::core) trait LayerSurfaceExt {
+    fn is_mapped(&self) -> bool;
+}
 
 impl<BackendData: Backend> WlrLayerShellHandler for Xfwl4State<BackendData> {
     fn shell_state(&mut self) -> &mut WlrLayerShellState {
@@ -42,6 +59,7 @@ impl<BackendData: Backend> WlrLayerShellHandler for Xfwl4State<BackendData> {
 
     fn new_layer_surface(&mut self, surface: WlrLayerSurface, wl_output: Option<wl_output::WlOutput>, _layer: Layer, namespace: String) {
         let surface = LayerSurface::new(surface, namespace);
+        surface.user_data().insert_if_missing(LayerMapped::default);
 
         let requested_output = wl_output.as_ref().and_then(Output::from_resource);
         surface
@@ -83,12 +101,18 @@ impl<BackendData: Backend> WlrLayerShellHandler for Xfwl4State<BackendData> {
                 .cloned();
 
             if let Some(output) = output {
-                let mut map = layer_map_for_output(&output);
-                let layer = map.layers().find(|&layer| layer.layer_surface() == &surface).cloned();
+                let layer = {
+                    let mut map = layer_map_for_output(&output);
+                    let layer = map.layers().find(|&layer| layer.layer_surface() == &surface).cloned();
+                    if let Some(layer) = &layer {
+                        map.unmap_layer(layer);
+                    }
+                    layer
+                };
+
                 if let Some(layer) = layer {
-                    map.unmap_layer(&layer);
+                    self.handle_layer_surface_unmap(layer);
                 }
-                drop(map);
 
                 self.core.set_pointer_focus_dirty();
                 self.output_workarea_changed(&output);
@@ -223,8 +247,86 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 self.reapply_anchored_layouts_on_output(&output);
             }
 
+            let is_mapped = !bbox.is_empty();
+            let was_mapped = layer.user_data().get_or_insert(LayerMapped::default).0.replace(is_mapped);
+
+            if was_mapped && !is_mapped {
+                self.handle_layer_surface_unmap(layer);
+            } else if !was_mapped
+                && is_mapped
+                && layer.can_receive_keyboard_focus()
+                && [Layer::Overlay, Layer::Top].contains(&layer.layer())
+            {
+                let current_focus = self.core.current_keyboard_focus();
+
+                // Exclusive for top/overlay always gets focus, but on-demand is up to compositor
+                // policy, and our policy is that if focus-stealing prevention is enabled, we only
+                // move focus to a newly-mapped on-demand layer surface in top/overlay if the
+                // current focus is empty, or is owned by the same client.
+                let takes_focus = layer.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive
+                    || !self.core.config.prevent_focus_stealing()
+                    || current_focus
+                        .as_ref()
+                        .is_none_or(|current_focus| current_focus.same_client_as(&surface.id()));
+
+                if takes_focus {
+                    layer
+                        .user_data()
+                        .get_or_insert(LayerPreviousFocus::default)
+                        .0
+                        .replace(current_focus);
+                    self.focus_target(layer, SERIAL_COUNTER.next_serial(), None);
+                }
+            }
+
             self.schedule_render_output(&output);
         };
+    }
+
+    fn handle_layer_surface_unmap(&mut self, layer: LayerSurface) {
+        let focus_is_this_layer = self
+            .core
+            .seat
+            .get_keyboard()
+            .and_then(|keyboard| keyboard.current_focus())
+            .is_some_and(|focus| match focus {
+                KeyboardFocusTarget::LayerSurface(focused) => focused == layer,
+                KeyboardFocusTarget::Popup(popup) => find_popup_root_surface(&popup).is_ok_and(|root| root == *layer.wl_surface()),
+                KeyboardFocusTarget::Window(_) | KeyboardFocusTarget::LockSurface(_) => false,
+            });
+
+        if focus_is_this_layer {
+            let previous_focus = layer
+                .user_data()
+                .get::<LayerPreviousFocus>()
+                .and_then(|previous_focus| previous_focus.0.take())
+                .filter(|focus| self.core.keyboard_focus_target_is_usable(focus))
+                .or_else(|| {
+                    self.core
+                        .workspace_manager
+                        .active_workspace()
+                        .topmost_focusable_window()
+                        .cloned()
+                        .map(KeyboardFocusTarget::from)
+                });
+
+            if let Some(previous_focus) = previous_focus {
+                self.focus_target(previous_focus, SERIAL_COUNTER.next_serial(), None);
+            } else {
+                // Can't call `self.clear_window_focus()` here, as it deliberately leaves
+                // layer-shell targets alone and won't clear them.
+                if let Some(keyboard) = self.core.seat.get_keyboard() {
+                    keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+                }
+                self.schedule_render();
+            }
+        }
+    }
+}
+
+impl LayerSurfaceExt for LayerSurface {
+    fn is_mapped(&self) -> bool {
+        self.alive() && self.user_data().get::<LayerMapped>().is_some_and(|is_mapped| is_mapped.0.get())
     }
 }
 

@@ -48,7 +48,7 @@ use smithay::{
     backend::input::{ButtonState, InputTime, KeyState, ProximityState, Switch, SwitchState, TabletToolTipState, TouchSlot},
     desktop::{LayerMap, LayerSurface, WindowSurfaceType, find_popup_root_surface, layer_map_for_output},
     input::{
-        keyboard::{FilterResult, KeyboardSource, Keycode, Keysym, keysyms as xkb},
+        keyboard::{FilterResult, KeyboardHandle, KeyboardSource, Keycode, Keysym, keysyms as xkb},
         pointer::{
             AxisFrame, ButtonEvent, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent, GesturePinchEndEvent,
             GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent,
@@ -86,7 +86,7 @@ use crate::{
         focus::{KeyboardFocusTarget, PointerFocusTarget},
         handlers::xfwl4_compositor_ui::ActionLocation,
         placement::FillMode,
-        shell::{GrabTrigger, ResizeEdge, SSD, TileMode, WindowElement},
+        shell::{GrabTrigger, LayerSurfaceExt, ResizeEdge, SSD, TileMode, WindowElement},
         state::{Xfwl4Core, Xfwl4State},
         util::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Direction, DoubleClickState, LaptopLidState, XkbStateGdkExt},
     },
@@ -2101,6 +2101,27 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         let now = self.now();
         window.props().last_user_interaction = Some(now);
         self.input_state.last_user_interaction = now;
+    }
+
+    pub(in crate::core) fn current_keyboard_focus(&self) -> Option<KeyboardFocusTarget> {
+        self.seat
+            .get_keyboard()
+            .as_ref()
+            .and_then(KeyboardHandle::current_focus)
+            .filter(IsAlive::alive)
+    }
+
+    pub(in crate::core) fn keyboard_focus_target_is_usable(&self, focus: &KeyboardFocusTarget) -> bool {
+        match focus {
+            KeyboardFocusTarget::Window(window) => self
+                .workspace_manager
+                .active_workspace()
+                .find_window(|elem| elem.0 == *window)
+                .is_some_and(|window| !window.minimized()),
+            KeyboardFocusTarget::LayerSurface(layer) => layer.is_mapped(),
+            KeyboardFocusTarget::Popup(popup) => popup.alive(),
+            KeyboardFocusTarget::LockSurface(surface) => surface.alive(),
+        }
     }
 
     // Arming `pointer_window_needs_focus` here is what lets focus-follows-mouse stay cheap: the

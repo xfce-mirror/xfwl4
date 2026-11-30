@@ -105,6 +105,7 @@ pub(crate) mod xdg;
 
 pub use self::element::*;
 pub use self::grabs::*;
+pub(in crate::core) use self::layer::LayerSurfaceExt;
 pub use self::layout::*;
 
 const MAX_URGENT_BLINK_ITERATIONS: u32 = 10;
