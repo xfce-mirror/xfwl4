@@ -162,25 +162,17 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
     fn focused_layer_surface_allows_logout(&self) -> bool {
         const MATCHING_NAMESPACES: &[&str] = &["desktop", "desktop-icons", "xfce4-panel"];
 
-        self.core
-            .seat
-            .get_keyboard()
-            .and_then(|keyboard| keyboard.current_focus())
-            .filter(|focus| focus.alive())
-            .map(|focus| matches!(focus, KeyboardFocusTarget::LayerSurface(surface) if MATCHING_NAMESPACES.contains(&surface.namespace())))
-            .unwrap_or(false)
+        self.core.current_keyboard_focus().is_some_and(
+            |focus| matches!(focus, KeyboardFocusTarget::LayerSurface(surface) if MATCHING_NAMESPACES.contains(&surface.namespace())),
+        )
     }
 
     pub(in crate::core) fn process_common_key_action(&mut self, action: KeyAction, serial: Serial) {
         let focused_window = || {
-            self.core
-                .seat
-                .get_keyboard()
-                .and_then(|keyboard| keyboard.current_focus())
-                .and_then(|focus| match focus {
-                    KeyboardFocusTarget::Window(w) => self.core.workspace_manager.active_workspace().find_window(|elem| elem.0 == w),
-                    _ => None,
-                })
+            self.core.current_keyboard_focus().and_then(|focus| match focus {
+                KeyboardFocusTarget::Window(w) => self.core.workspace_manager.active_workspace().find_window(|elem| elem.0 == w),
+                _ => None,
+            })
         };
 
         match action {
@@ -219,15 +211,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             KeyAction::WmAction(WmShortcutAction::CloseWindow) => {
                 if let Some(window) = focused_window() {
                     self.close_window(&window);
-                } else if self
-                    .core
-                    .seat
-                    .get_keyboard()
-                    .and_then(|keyboard| keyboard.current_focus())
-                    .filter(|focus| focus.alive())
-                    .is_none()
-                    || self.focused_layer_surface_allows_logout()
-                {
+                } else if self.core.current_keyboard_focus().is_none() || self.focused_layer_surface_allows_logout() {
                     // Nothing at all is focused (not even layer-shell or popup surfaces), so
                     // consider that as "on the desktop" and trigger xfce4-session's logout dialog.
                     self.core.request_logout();
@@ -687,9 +671,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
     // inhibiting window keeps the inhibitor in effect via its root surface.
     pub(in crate::core) fn shortcuts_inhibited(&self) -> bool {
         self.core
-            .seat
-            .get_keyboard()
-            .and_then(|keyboard| keyboard.current_focus())
+            .current_keyboard_focus()
             .and_then(|focus| {
                 let (surface, root) = match focus {
                     KeyboardFocusTarget::Window(window) => (window.wl_surface().map(|surface| surface.into_owned()), None),
@@ -758,8 +740,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             .unwrap_or(KeyAction::None);
 
         if matches!(action, KeyAction::None)
-            && let Some(current_focus) = keyboard.current_focus()
-            && let KeyboardFocusTarget::Window(window) = current_focus
+            && let Some(KeyboardFocusTarget::Window(window)) = self.core.current_keyboard_focus()
             && let Some(window) = self.core.workspace_manager.active_workspace().find_window(|elem| elem.0 == window)
         {
             self.core.update_last_user_interaction(&window);

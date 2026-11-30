@@ -95,7 +95,7 @@ impl<BackendData: Backend> XdgActivationHandler for Xfwl4State<BackendData> {
                             .surface
                             .as_ref()
                             .and_then(|surface| {
-                                keyboard.current_focus().map(|focus| match focus {
+                                self.core.current_keyboard_focus().map(|focus| match focus {
                                     KeyboardFocusTarget::Window(window) => {
                                         window.wl_surface().map(|focus| focus.as_ref() == surface).unwrap_or(false)
                                     }

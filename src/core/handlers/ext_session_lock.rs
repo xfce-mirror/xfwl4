@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use smithay::{
     output::{Output, WeakOutput},
     reexports::wayland_server::{DisplayHandle, Resource, backend::ClientId, protocol::wl_output::WlOutput},
-    utils::{IsAlive, SERIAL_COUNTER},
+    utils::SERIAL_COUNTER,
     wayland::{
         compositor,
         session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
@@ -140,7 +140,7 @@ impl<BackendData: Backend + 'static> SessionLockHandler for Xfwl4State<BackendDa
                 touch.unset_grab(self);
             }
 
-            let previous_focus = self.core.seat.get_keyboard().and_then(|keyboard| keyboard.current_focus());
+            let previous_focus = self.core.current_keyboard_focus();
             if let Some(keyboard) = self.core.seat.get_keyboard() {
                 keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
             }
@@ -202,10 +202,8 @@ impl<BackendData: Backend + 'static> SessionLockHandler for Xfwl4State<BackendDa
 
             if self
                 .core
-                .seat
-                .get_keyboard()
-                .and_then(|keyboard| keyboard.current_focus())
-                .filter(|focus| matches!(focus, KeyboardFocusTarget::LockSurface(w) if w.alive()))
+                .current_keyboard_focus()
+                .filter(|focus| matches!(focus, KeyboardFocusTarget::LockSurface(_)))
                 .is_none()
             {
                 self.focus_target(KeyboardFocusTarget::LockSurface(wl_surface), SERIAL_COUNTER.next_serial(), None);

@@ -525,7 +525,7 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
                 }
             } else {
                 self.set_window_urgent_state(&window, true);
-                let current_focus = self.core.seat.get_keyboard().and_then(|keyboard| keyboard.current_focus());
+                let current_focus = self.core.current_keyboard_focus();
 
                 if current_focus != Some(window.clone().into()) {
                     self.activate_window(&window, self.core.config.raise_on_focus(), self.core.config.activate_action(), None);
@@ -537,8 +537,7 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
     fn allow_selection_access(&mut self, xwm: XwmId, _selection: SelectionTarget) -> bool {
         // For compat with X11 client expectations, we allow selection access when *any* X11 window
         // is focused, not just one belonging to the current X client.
-        if let Some(keyboard) = self.core.seat.get_keyboard()
-            && let Some(KeyboardFocusTarget::Window(w)) = keyboard.current_focus()
+        if let Some(KeyboardFocusTarget::Window(w)) = self.core.current_keyboard_focus()
             && let Some(surface) = w.x11_surface()
             && surface.xwm_id().as_ref().is_some_and(|id| id == &xwm)
         {

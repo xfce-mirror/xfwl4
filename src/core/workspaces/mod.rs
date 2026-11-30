@@ -309,7 +309,10 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     // focus away from one just because no window is left to hand it to.
     fn clear_window_focus(&mut self, serial: Serial) {
         if let Some(keyboard) = self.core.seat.get_keyboard()
-            && !keyboard.current_focus().is_some_and(|focus| self.focus_is_layer_shell(&focus))
+            && !self
+                .core
+                .current_keyboard_focus()
+                .is_some_and(|focus| self.focus_is_layer_shell(&focus))
         {
             keyboard.set_focus(self, None, serial);
         }

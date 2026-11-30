@@ -125,7 +125,7 @@ fn install_companion_keyboard_resize_grab<BackendData: Backend + 'static>(
 ) {
     if let Some(keyboard) = seat.get_keyboard() {
         let start_data = keyboard.grab_start_data().unwrap_or_else(|| KeyboardGrabStartData {
-            focus: keyboard.current_focus(),
+            focus: state.core.current_keyboard_focus(),
         });
         let grab = KeyboardResizeSurfaceGrab {
             start_data,
@@ -177,7 +177,7 @@ fn install_companion_keyboard_move_grab<BackendData: Backend + 'static>(
 ) {
     if let Some(keyboard) = seat.get_keyboard() {
         let start_data = keyboard.grab_start_data().unwrap_or_else(|| KeyboardGrabStartData {
-            focus: keyboard.current_focus(),
+            focus: state.core.current_keyboard_focus(),
         });
         let grab = KeyboardMoveSurfaceGrab {
             start_data,
@@ -377,7 +377,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 GrabTrigger::Keyboard | GrabTrigger::Shell => {
                     if let Some(keyboard) = seat.get_keyboard() {
                         let start_data = keyboard.grab_start_data().unwrap_or_else(|| KeyboardGrabStartData {
-                            focus: keyboard.current_focus(),
+                            focus: self.core.current_keyboard_focus(),
                         });
                         if trigger == GrabTrigger::Shell
                             || check_move_resize_focus_ownership_keyboard(&start_data.focus, window.wl_surface())
@@ -585,7 +585,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 GrabTrigger::Keyboard | GrabTrigger::Shell => {
                     if let Some(keyboard) = seat.get_keyboard() {
                         let start_data = keyboard.grab_start_data().unwrap_or_else(|| KeyboardGrabStartData {
-                            focus: keyboard.current_focus(),
+                            focus: self.core.current_keyboard_focus(),
                         });
                         if trigger == GrabTrigger::Shell
                             || check_move_resize_focus_ownership_keyboard(&start_data.focus, window.wl_surface())

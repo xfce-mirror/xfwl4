@@ -25,7 +25,7 @@ use smithay::{
     desktop::{WindowSurface, find_popup_root_surface, space::SpaceElement},
     output::Output,
     reexports::wayland_server::Resource,
-    utils::{FrameExtents, IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER, Size},
+    utils::{FrameExtents, Logical, Point, Rectangle, SERIAL_COUNTER, Size},
     wayland::seat::WaylandFocus,
 };
 
@@ -208,10 +208,9 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             // X11 client setting _NET_WM_USER_TIME to 0 means it doesn't want focus on map.
             (false, false)
         } else {
-            let current_focus = self.core.seat.get_keyboard().and_then(|keyboard| keyboard.current_focus());
+            let current_focus = self.core.current_keyboard_focus();
 
             if let Some(current_focus) = current_focus
-                && current_focus.alive()
                 && self.core.config.prevent_focus_stealing()
                 && !self.core.take_valid_pending_activation(window)
             {
@@ -258,7 +257,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let location = if allow_activate || window.has_parent() {
             StackLocation::Top
         } else {
-            let current_focus = self.core.seat.get_keyboard().and_then(|keyboard| keyboard.current_focus());
+            let current_focus = self.core.current_keyboard_focus();
             if prevented
                 && let Some(current_focus) = current_focus
                 && current_focus.stacking_layer() == window.stacking_layer()
