@@ -150,15 +150,9 @@ pub unsafe fn init_environment() -> anyhow::Result<()> {
     set_if_unset("QT_QPA_PLATFORM", || "wayland");
     set_if_unset("CLUTTER_BACKEND", || "gdk");
 
-    let new_xfce4_session_compositor = match env::var("XFCE4_SESSION_COMPOSITOR") {
-        Err(_) => Some("xfwl4"),
-        Ok(val) => (!val.starts_with("xfwl4") && !val.contains("/xfwl4")).then_some("xfwl4"),
-    };
-    if let Some(xfce4_session_compositor) = new_xfce4_session_compositor {
-        // SAFETY: This is safe if the function's safety constraints are met.
-        unsafe {
-            env::set_var("XFCE4_SESSION_COMPOSITOR", xfce4_session_compositor);
-        }
+    // SAFETY: This is safe if the function's safety constraints are met.
+    unsafe {
+        env::set_var("XFCE4_SESSION_COMPOSITOR", "xfwl4");
     }
 
     Ok(())
