@@ -59,7 +59,7 @@ msgstr "Ad īconem _redūce"
 
 #: src/ui/window_menu.rs:119
 msgid "Minimize _Other Windows"
-msgstr "Ad īconem redūce cēterās _fenestrās"
+msgstr "Ad īconēs redūce cēterās _fenestrās"
 
 #: src/ui/window_menu.rs:126
 msgid "_Move"
@@ -75,7 +75,7 @@ msgstr "Semper _super cēterās fenestrās"
 
 #: src/ui/window_menu.rs:154
 msgid "_Same as Other Windows"
-msgstr "_Eadem ac cēterae fenestrae"
+msgstr "_Ut cēterae fenestrae"
 
 #: src/ui/window_menu.rs:163
 msgid "Always _Below Other Windows"
@@ -83,7 +83,7 @@ msgstr "Semper _infrā cēterās fenestrās"
 
 #: src/ui/window_menu.rs:175
 msgid "Roll Window Up"
-msgstr "Fenestram sūrsum convolvē"
+msgstr "Fenestram sūrsum convolve"
 
 #: src/ui/window_menu.rs:176
 msgid "Roll Window Down"
@@ -103,7 +103,7 @@ msgstr "Semper in āreā _labōris vīsibilī"
 
 #: src/ui/window_menu.rs:205
 msgid "Move to Another _Workspace"
-msgstr "Mo_vē ad āream labōris aliam"
+msgstr "Mo_vē ad aliam āream labōris"
 
 #: src/ui/window_menu.rs:228
 msgid "Monitor Left"
