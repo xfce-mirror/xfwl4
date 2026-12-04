@@ -56,9 +56,7 @@ use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType, find_popup_root_surface,
-        get_popup_toplevel_coords, layer_map_for_output,
-        space::{RenderZindex, SpaceElement},
-        utils::bbox_from_surface_tree,
+        get_popup_toplevel_coords, layer_map_for_output, space::SpaceElement, utils::bbox_from_surface_tree,
     },
     input::{
         Seat,
@@ -1186,7 +1184,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
         if let Some(surface) = window.0.toplevel() {
             window.props().flags = WindowFlags::NO_CYCLE;
             self.core.window_menu_state.update_window_menu_anchor(window.clone());
-            window.0.override_z_index(RenderZindex::Overlay as u8);
+            window.0.override_z_index(WindowStackingLayer::System as u8);
 
             surface.with_pending_state(move |state| {
                 state.size = Some((1, 1).into());
