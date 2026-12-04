@@ -523,12 +523,12 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
         self.geometry = (nworkspaces.div_ceil(nrows), nrows).into();
     }
 
-    pub(super) fn add_workspace(&mut self) {
+    pub(super) fn add_workspace(&mut self, name: Option<String>) {
         let count = self.workspaces.len();
-        self.insert_workspace(count as u32);
+        self.insert_workspace(count as u32, name);
     }
 
-    pub(super) fn insert_workspace(&mut self, index: u32) {
+    pub(super) fn insert_workspace(&mut self, index: u32, name: Option<String>) {
         let count = self.workspaces.len() as u32;
 
         if index == count {
@@ -550,7 +550,7 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
             self.update_geometry(self.geometry.h, count + 1);
 
             let new_id = rand::random::<u64>();
-            let new_name = format!("Workspace {}", index + 1);
+            let new_name = name.unwrap_or_else(|| format!("Workspace {}", index + 1));
 
             // Insert the new workspace ourselves, because the xfconf handler will just append to
             // the end.
@@ -1288,6 +1288,23 @@ impl<BackendData: Backend + 'static> ExtWorkspaceHandler for Xfwl4State<BackendD
     fn on_workspace_deactivate(&mut self, _workspace_id: &str) {
         // We don't support deactivating a workspace without activating another, so we just do
         // nothing here.
+    }
+
+    fn on_workspace_create(&mut self, workspace_name: &str) {
+        self.core.workspace_manager.add_workspace(Some(workspace_name.to_owned()));
+    }
+
+    fn on_workspace_remove(&mut self, workspace_id: &str) {
+        if let Ok(workspace_id) = workspace_id.parse::<u64>()
+            && let Some(index) = self
+                .core
+                .workspace_manager
+                .workspaces
+                .iter()
+                .position(|workspace| workspace.id() == workspace_id)
+        {
+            self.core.workspace_manager.remove_workspace(index as u32);
+        }
     }
 
     fn on_new_client_bind(&mut self, client: &Client) {

@@ -195,6 +195,9 @@ pub trait ExtWorkspaceHandler: Sized + 'static {
     fn on_workspace_activate(&mut self, workspace_id: &str);
     fn on_workspace_deactivate(&mut self, workspace_id: &str);
 
+    fn on_workspace_create(&mut self, workspace_name: &str);
+    fn on_workspace_remove(&mut self, workspace_id: &str);
+
     fn on_new_client_bind(&mut self, client: &Client);
 }
 
@@ -350,8 +353,8 @@ impl<D: ExtWorkspaceHandler> Dispatch2<ExtWorkspaceGroupHandleV1, D> for GlobalD
         _data_init: &mut DataInit<'_, D>,
     ) {
         match request {
-            ext_workspace_group_handle_v1::Request::CreateWorkspace { .. } => {
-                // ignored; send error?
+            ext_workspace_group_handle_v1::Request::CreateWorkspace { workspace } => {
+                state.on_workspace_create(&workspace);
             }
             ext_workspace_group_handle_v1::Request::Destroy => {
                 state.ext_workspace_state().group.instances.retain(|instance| instance != resource);
@@ -401,7 +404,9 @@ impl<D: ExtWorkspaceHandler> Dispatch2<ExtWorkspaceHandleV1, D> for WorkspaceDat
             }
 
             ext_workspace_handle_v1::Request::Remove => {
-                // ignored; send error?
+                if let Some(workspace_id) = state.ext_workspace_state().workspace_id_for_handle(resource).map(ToOwned::to_owned) {
+                    state.on_workspace_remove(&workspace_id);
+                }
             }
 
             ext_workspace_handle_v1::Request::Assign { .. } => {
@@ -440,7 +445,7 @@ where
     {
         manager.workspace_group(&instance);
 
-        instance.capabilities(GroupCapabilities::empty());
+        instance.capabilities(GroupCapabilities::CreateWorkspace);
         for output in &group.outputs {
             for wl_output in output.client_outputs(&client) {
                 instance.output_enter(&wl_output);
@@ -475,7 +480,7 @@ where
         instance.name(workspace.name.clone());
         instance.coordinates(workspace.coordinates.clone());
         instance.state(workspace.state);
-        instance.capabilities(WorkspaceCapabilities::Activate | WorkspaceCapabilities::Deactivate);
+        instance.capabilities(WorkspaceCapabilities::Activate | WorkspaceCapabilities::Deactivate | WorkspaceCapabilities::Remove);
 
         for group_instance in &group.instances {
             if let Some(group_client) = group_instance.client()

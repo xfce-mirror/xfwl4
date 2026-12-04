@@ -141,7 +141,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     }
 
     pub(in crate::core) fn append_workspace(&mut self) {
-        self.core.workspace_manager.add_workspace();
+        self.core.workspace_manager.add_workspace(None);
 
         #[cfg(feature = "xwayland")]
         {
@@ -160,7 +160,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     }
 
     pub(in crate::core) fn insert_workspace(&mut self, at_index: u32) {
-        self.core.workspace_manager.insert_workspace(at_index);
+        self.core.workspace_manager.insert_workspace(at_index, None);
 
         #[cfg(feature = "xwayland")]
         {
