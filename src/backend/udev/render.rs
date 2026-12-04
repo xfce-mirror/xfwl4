@@ -41,10 +41,15 @@
 // DEALINGS IN THE SOFTWARE.
 
 use std::{
+    cell::RefCell,
     collections::VecDeque,
     io,
     ops::Not,
-    sync::Once,
+    rc::Rc,
+    sync::{
+        Arc, Once,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -58,6 +63,8 @@ use crate::{
 };
 
 use anyhow::{Context, anyhow};
+use calloop::{Interest, PostAction, generic::Generic};
+use rayon::{ThreadPool, ThreadPoolBuilder};
 use smithay::{
     backend::{
         SwapBuffersError,
@@ -177,6 +184,8 @@ pub(super) struct SurfaceData {
     pub dmabuf_feedback: Option<SurfaceDmabufFeedback>,
     pub last_presentation_time: Option<Time<Monotonic>>,
     pub vblank_throttle_timer: Option<RegistrationToken>,
+    pub render_fence_thread_pool: Option<(Arc<AtomicBool>, ThreadPool)>,
+    pub render_fence_sources: Vec<RegistrationToken>,
     pub render_durations: VecDeque<Duration>,
     pub blanked: bool,
     pub repaint_state: RepaintState,
@@ -191,7 +200,7 @@ impl Xfwl4State<UdevData> {
             && let Some(surface) = drm_node_data.surfaces.get_mut(&crtc)
         {
             if let Some(timer_token) = surface.vblank_throttle_timer.take() {
-                self.core.unregister_timer(timer_token);
+                self.core.unregister_source(timer_token);
             }
 
             if let Some(drm_output) = surface.drm_output.as_ref()
@@ -443,10 +452,7 @@ impl UdevData {
             Ok((has_rendered, states, sync)) => {
                 if has_rendered {
                     let tx = self.gpu_render_duration_tx.clone();
-                    std::thread::spawn(move || {
-                        if let Some(sync) = sync {
-                            let _ = sync.wait();
-                        }
+                    let record_render_duration = move || {
                         let elapsed = start.elapsed();
                         tracing::trace!(?elapsed, "rendered surface (gpu)");
                         let _ = tx.send(GpuRenderDuration {
@@ -454,7 +460,60 @@ impl UdevData {
                             crtc,
                             duration: elapsed,
                         });
-                    });
+                    };
+
+                    if let Some(sync) = sync.filter(|sync| sync.is_reached()) {
+                        if let Some(sync_fd) = sync.export() {
+                            let holder = Rc::new(RefCell::new(None));
+                            let source = Generic::new(sync_fd, Interest::READ, calloop::Mode::Level);
+                            let token = core.register_source(source, {
+                                let holder = Rc::clone(&holder);
+                                move |_, state| {
+                                    if let Some(token) = holder.take() {
+                                        record_render_duration();
+                                        if let Some(drm_node_data) = state.backend.drm_nodes.get_mut(&node)
+                                            && let Some(surface) = drm_node_data.surfaces.get_mut(&crtc)
+                                        {
+                                            surface.render_fence_sources.retain(|other_token| *other_token != token);
+                                        }
+                                    }
+
+                                    Ok(PostAction::Remove)
+                                }
+                            });
+
+                            holder.replace(Some(token));
+                            surface.render_fence_sources.push(token);
+                        } else {
+                            if surface.render_fence_thread_pool.is_none() {
+                                surface.render_fence_thread_pool = Some((Arc::new(AtomicBool::new(true)), {
+                                    let output_name = output.name();
+                                    ThreadPoolBuilder::new()
+                                        .num_threads(4)
+                                        .thread_name(move |i| format!("sync-{output_name}-{i}"))
+                                        .build()
+                                        .expect("thread pool should build")
+                                }));
+                            }
+
+                            if let Some((pool_running, pool)) = &surface.render_fence_thread_pool {
+                                let pool_running = Arc::clone(pool_running);
+                                pool.spawn_fifo(move || {
+                                    loop {
+                                        if !pool_running.load(Ordering::Acquire) {
+                                            break;
+                                        } else if sync.wait().is_ok() {
+                                            record_render_duration();
+                                            break;
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                    } else {
+                        record_render_duration();
+                    }
+
                     surface.repaint_state = RepaintState::WaitingForVBlank { dirty: false };
                     surface.consecutive_render_failures = 0;
                 } else if let Some(frame_duration) = output.frame_duration() {

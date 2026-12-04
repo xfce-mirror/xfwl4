@@ -44,6 +44,7 @@ use std::{
     cell::RefCell,
     collections::{VecDeque, hash_map::HashMap},
     path::Path,
+    sync::atomic::Ordering,
     time::Duration,
 };
 
@@ -303,7 +304,7 @@ impl Xfwl4State<UdevData> {
             // We already know about this connector; so just destroy the timer; nothing else we
             // need to do.
             if let Some(token) = surface.destroy_timeout.take() {
-                self.core.unregister_timer(token);
+                self.core.unregister_source(token);
             }
             Ok(())
         } else {
@@ -400,6 +401,8 @@ impl Xfwl4State<UdevData> {
                     dmabuf_feedback: None,
                     last_presentation_time: None,
                     vblank_throttle_timer: None,
+                    render_fence_thread_pool: None,
+                    render_fence_sources: Vec::new(),
                     render_durations: VecDeque::new(),
                     blanked: false,
                     repaint_state: RepaintState::idle(),
@@ -424,7 +427,7 @@ impl Xfwl4State<UdevData> {
             // down the SurfaceData.
 
             if let Some(token) = surface.destroy_timeout.take() {
-                self.core.unregister_timer(token);
+                self.core.unregister_source(token);
             }
 
             let connector = RefCell::new(Some(connector));
@@ -466,10 +469,16 @@ impl Xfwl4State<UdevData> {
 
             if let Some(surface) = destroyed_surface {
                 if let Some(token) = surface.vblank_throttle_timer {
-                    self.core.unregister_timer(token);
+                    self.core.unregister_source(token);
                 }
                 if let RepaintState::Queued(token) = surface.repaint_state {
-                    self.core.unregister_timer(token);
+                    self.core.unregister_source(token);
+                }
+                for token in surface.render_fence_sources {
+                    self.core.unregister_source(token);
+                }
+                if let Some((pool_running, _)) = surface.render_fence_thread_pool {
+                    pool_running.store(false, Ordering::Release);
                 }
 
                 self.backend.wlr_output_power_management_state.output_destroyed(&surface.output);
@@ -668,7 +677,7 @@ impl UdevData {
         // fully disable the output.
         surface.drm_output = None;
         if let Some(token) = surface.repaint_state.set_idle() {
-            core.unregister_timer(token);
+            core.unregister_source(token);
         }
 
         let render_node = drm_node_data.render_node.unwrap_or(self.primary_gpu);

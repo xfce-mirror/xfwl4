@@ -73,7 +73,7 @@ impl WlrOutputPowerManagementHandler for Xfwl4State<UdevData> {
                         if res.is_ok() {
                             surface.blanked = true;
                             if let Some(token) = surface.repaint_state.set_idle() {
-                                self.core.unregister_timer(token);
+                                self.core.unregister_source(token);
                             }
                         }
 

@@ -436,7 +436,7 @@ pub fn init(config: UdevConfig) -> anyhow::Result<(EventLoop<'static, Xfwl4State
 
                     for surface in drm_node_data.surfaces.values_mut() {
                         if let Some(token) = surface.repaint_state.set_idle() {
-                            state.core.unregister_timer(token);
+                            state.core.unregister_source(token);
                         }
 
                         surface.consecutive_render_failures = 0;

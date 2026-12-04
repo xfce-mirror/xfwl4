@@ -424,7 +424,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
     fn schedule_next_cursor_frame(&self, output: &Output) {
         let cursor_frame_token = output.user_data().get_or_insert(CursorFrameToken::default);
         if let Some(token) = cursor_frame_token.0.take() {
-            self.unregister_timer(token);
+            self.unregister_source(token);
         }
         if let Some(delay) = self.cursor_state.pointer_element().next_frame_delay() {
             let output = output.clone();
@@ -982,7 +982,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
         let commit_timer_token = output.user_data().get_or_insert(CommitTimerToken::default);
         if let Some(token) = commit_timer_token.0.take() {
-            self.core.unregister_timer(token);
+            self.core.unregister_source(token);
         }
         if let Some(next_deadline) = next_deadline {
             let delay = Time::elapsed(&self.core.now(), Time::<Monotonic>::from(next_deadline));

@@ -50,6 +50,7 @@ use std::{
 };
 
 use anyhow::anyhow;
+use calloop::EventSource;
 use pango::prelude::FontMapExt;
 use rustix::process::Signal;
 use smithay::{
@@ -802,6 +803,16 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         self.laptop_lid_state.as_ref().is_some_and(|state| *state == LaptopLidState::Open)
     }
 
+    pub(crate) fn register_source<S, F>(&self, source: S, mut callback: F) -> RegistrationToken
+    where
+        S: EventSource + 'static,
+        F: FnMut(S::Event, &mut Xfwl4State<BackendData>) -> S::Ret + 'static,
+    {
+        self.loop_handle
+            .insert_source(source, move |event, _, state| callback(event, state))
+            .expect("Failed to register event source with event loop")
+    }
+
     pub(crate) fn register_timer<F>(&self, timer: Timer, mut timer_fn: F) -> RegistrationToken
     where
         F: FnMut(&mut Xfwl4State<BackendData>) -> TimeoutAction + 'static,
@@ -811,7 +822,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
             .expect("Failed to register timer source with event loop")
     }
 
-    pub(crate) fn unregister_timer(&self, token: RegistrationToken) {
+    pub(crate) fn unregister_source(&self, token: RegistrationToken) {
         self.loop_handle.remove(token);
     }
 }

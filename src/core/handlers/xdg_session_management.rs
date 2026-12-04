@@ -523,7 +523,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
 
     pub(in crate::core) fn flush_session_store(&mut self) {
         if let Some(token) = self.protocol_delegates.session_state.session_store_save_token.take() {
-            self.unregister_timer(token);
+            self.unregister_source(token);
             self.session_sync_toplevel_wm_properties();
         }
     }
