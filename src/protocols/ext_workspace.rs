@@ -204,6 +204,8 @@ pub trait ExtWorkspaceHandler: Sized + 'static {
 enum ClientRequest {
     Activate(String),
     Deactivate(String),
+    Create(String),
+    Remove(String),
 }
 
 #[derive(Default)]
@@ -216,6 +218,10 @@ pub struct WorkspaceManagerUserData(Mutex<WorkspaceManagerData>);
 struct WorkspaceGroup {
     instances: Vec<ExtWorkspaceGroupHandleV1>,
     outputs: Vec<Output>,
+}
+
+pub struct WorkspaceGroupData {
+    manager: Weak<ExtWorkspaceManagerV1>,
 }
 
 struct Workspace {
@@ -263,7 +269,7 @@ impl<'a> From<WorkspaceCreatedInput<'a>> for Workspace {
 impl<D: ExtWorkspaceHandler> GlobalDispatch2<ExtWorkspaceManagerV1, D> for GlobalData
 where
     D: Dispatch<ExtWorkspaceManagerV1, WorkspaceManagerUserData>
-        + Dispatch<ExtWorkspaceGroupHandleV1, GlobalData>
+        + Dispatch<ExtWorkspaceGroupHandleV1, WorkspaceGroupData>
         + Dispatch<ExtWorkspaceHandleV1, WorkspaceData>,
 {
     fn bind(
@@ -319,6 +325,8 @@ impl<D: ExtWorkspaceHandler> Dispatch2<ExtWorkspaceManagerV1, D> for WorkspaceMa
                     match request {
                         ClientRequest::Activate(workspace_id) => state.on_workspace_activate(&workspace_id),
                         ClientRequest::Deactivate(workspace_id) => state.on_workspace_deactivate(&workspace_id),
+                        ClientRequest::Create(workspace_name) => state.on_workspace_create(&workspace_name),
+                        ClientRequest::Remove(workspace_id) => state.on_workspace_remove(&workspace_id),
                     }
                 }
             }
@@ -342,7 +350,7 @@ impl<D: ExtWorkspaceHandler> Dispatch2<ExtWorkspaceManagerV1, D> for WorkspaceMa
     }
 }
 
-impl<D: ExtWorkspaceHandler> Dispatch2<ExtWorkspaceGroupHandleV1, D> for GlobalData {
+impl<D: ExtWorkspaceHandler> Dispatch2<ExtWorkspaceGroupHandleV1, D> for WorkspaceGroupData {
     fn request(
         &self,
         state: &mut D,
@@ -354,7 +362,10 @@ impl<D: ExtWorkspaceHandler> Dispatch2<ExtWorkspaceGroupHandleV1, D> for GlobalD
     ) {
         match request {
             ext_workspace_group_handle_v1::Request::CreateWorkspace { workspace } => {
-                state.on_workspace_create(&workspace);
+                if let Ok(manager_instance) = self.manager.upgrade() {
+                    let mut data = manager_instance.data::<WorkspaceManagerUserData>().unwrap().0.lock().unwrap();
+                    data.requests.push(ClientRequest::Create(workspace));
+                }
             }
             ext_workspace_group_handle_v1::Request::Destroy => {
                 state.ext_workspace_state().group.instances.retain(|instance| instance != resource);
@@ -404,8 +415,11 @@ impl<D: ExtWorkspaceHandler> Dispatch2<ExtWorkspaceHandleV1, D> for WorkspaceDat
             }
 
             ext_workspace_handle_v1::Request::Remove => {
-                if let Some(workspace_id) = state.ext_workspace_state().workspace_id_for_handle(resource).map(ToOwned::to_owned) {
-                    state.on_workspace_remove(&workspace_id);
+                if let Some(workspace_id) = state.ext_workspace_state().workspace_id_for_handle(resource).map(ToOwned::to_owned)
+                    && let Ok(manager_instance) = self.manager.upgrade()
+                {
+                    let mut data = manager_instance.data::<WorkspaceManagerUserData>().unwrap().0.lock().unwrap();
+                    data.requests.push(ClientRequest::Remove(workspace_id.clone()));
                 }
             }
 
@@ -438,10 +452,16 @@ impl<D: ExtWorkspaceHandler> Dispatch2<ExtWorkspaceHandleV1, D> for WorkspaceDat
 
 fn send_group<H>(handle: &DisplayHandle, manager: &ExtWorkspaceManagerV1, group: &mut WorkspaceGroup)
 where
-    H: ExtWorkspaceHandler + Dispatch<ExtWorkspaceGroupHandleV1, GlobalData>,
+    H: ExtWorkspaceHandler + Dispatch<ExtWorkspaceGroupHandleV1, WorkspaceGroupData>,
 {
     if let Some(client) = manager.client()
-        && let Ok(instance) = client.create_resource::<ExtWorkspaceGroupHandleV1, _, H>(handle, manager.version(), GlobalData)
+        && let Ok(instance) = client.create_resource::<ExtWorkspaceGroupHandleV1, _, H>(
+            handle,
+            manager.version(),
+            WorkspaceGroupData {
+                manager: manager.downgrade(),
+            },
+        )
     {
         manager.workspace_group(&instance);
 
