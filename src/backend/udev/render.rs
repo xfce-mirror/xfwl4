@@ -462,7 +462,7 @@ impl UdevData {
                         });
                     };
 
-                    if let Some(sync) = sync.filter(|sync| sync.is_reached()) {
+                    if let Some(sync) = sync.filter(|sync| !sync.is_reached()) {
                         if let Some(sync_fd) = sync.export() {
                             let holder = Rc::new(RefCell::new(None));
                             let source = Generic::new(sync_fd, Interest::READ, calloop::Mode::Level);
