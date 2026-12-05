@@ -28,6 +28,7 @@ use smithay::{
     },
     utils::{Logical, Point, Rectangle, Size},
 };
+use tr::tr;
 use xfconf::ChannelExtManual;
 
 use crate::{
@@ -249,7 +250,7 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
 
         self.workspaces = zip_all_first((0..count).zip(ids), names)
             .map(|((i, id), name)| {
-                let name = name.unwrap_or_else(|| format!("Workspace {}", i + 1));
+                let name = name.unwrap_or_else(|| tr!("Workspace {}", i + 1));
                 let position = position_for_workspace_index(i, self.geometry, count);
                 Workspace::new(id, name, position, Rc::clone(&self.render_dirty))
             })
@@ -550,7 +551,7 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
             self.update_geometry(self.geometry.h, count + 1);
 
             let new_id = rand::random::<u64>();
-            let new_name = name.unwrap_or_else(|| format!("Workspace {}", index + 1));
+            let new_name = name.unwrap_or_else(|| tr!("Workspace {}", index + 1));
 
             // Insert the new workspace ourselves, because the xfconf handler will just append to
             // the end.
@@ -1178,7 +1179,7 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
                 names.into_iter().skip(start as usize),
             )
             .map(|((i, id), name)| {
-                let name = name.unwrap_or_else(|| format!("Workspace {}", i + 1));
+                let name = name.unwrap_or_else(|| tr!("Workspace {}", i + 1));
                 let position = position_for_workspace_index(i, self.geometry, new_count);
                 let mut new_workspace = Workspace::new(id, name, position, Rc::clone(&render_dirty));
                 for (output, geom) in &outputs {
@@ -1241,7 +1242,7 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
 
     fn on_workspace_names_changed(&mut self, new_names: Vec<String>) {
         for (i, (workspace, new_name)) in zip_all_first(self.workspaces.iter_mut(), new_names).enumerate() {
-            let new_name = new_name.unwrap_or_else(|| format!("Workspace {}", i + 1));
+            let new_name = new_name.unwrap_or_else(|| tr!("Workspace {}", i + 1));
             if new_name != workspace.name() {
                 workspace.set_name(new_name);
                 self.ext_workspace_state.workspace_changed(
