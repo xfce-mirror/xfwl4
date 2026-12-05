@@ -192,10 +192,17 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
                 }
 
                 PROP_WORKSPACE_NAMES => {
-                    if let Some(new_names) = value
-                        .and_then(|value| value.get::<xfconf::Array<String>>().ok())
-                        .map(|v| v.into_inner())
-                    {
+                    let new_names = if let Some(value) = value {
+                        value.get::<xfconf::Array<String>>().ok().map(|v| v.into_inner())
+                    } else {
+                        Some(
+                            (0..state.core.workspace_manager.workspaces.len())
+                                .map(|index| tr!("Workspace {}", index + 1))
+                                .collect(),
+                        )
+                    };
+
+                    if let Some(new_names) = new_names {
                         state.core.workspace_manager.on_workspace_names_changed(new_names.clone());
                         #[cfg(feature = "xwayland")]
                         state.core.xwayland_state.update_workspace_names(new_names);
