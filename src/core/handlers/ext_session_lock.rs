@@ -192,6 +192,26 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         }
     }
 
+    pub(in crate::core) fn check_session_lock_client(&mut self) {
+        let lock = &mut self.core.protocol_delegates.ext_session_lock_state;
+        let client_id = match &lock.state {
+            LockState::Locking { client_id, .. } | LockState::Locked { client_id, .. } => client_id.clone(),
+            LockState::Unlocked | LockState::Orphaned { .. } => return,
+        };
+        // The system Wayland backend can mark a protocol-error client dead
+        // without calling ClientData::disconnected. Never unlock on this check.
+        if self
+            .core
+            .display_handle
+            .backend_handle()
+            .get_client_data(client_id.clone())
+            .is_err()
+        {
+            lock.client_disconnected(client_id);
+            self.schedule_render();
+        }
+    }
+
     fn recover_orphaned_lock(&mut self, received_at: Instant) {
         let lock = &mut self.core.protocol_delegates.ext_session_lock_state;
         let LockState::Orphaned { since, previous_focus } = &mut lock.state else {
