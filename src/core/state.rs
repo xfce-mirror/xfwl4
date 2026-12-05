@@ -508,6 +508,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     pub fn init(&mut self) -> anyhow::Result<()> {
         self.initialize_outputs();
         self.load_decoration_theme()?;
+        self.watch_logind_unlock();
 
         // Force FreedesktopIconTheme and librsvg to do its init stuff so we don't take that hit
         // the first time we map a window with SSDs.
