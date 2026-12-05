@@ -535,9 +535,17 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
 
     pub(super) fn insert_workspace(&mut self, index: u32, name: Option<String>) {
         let count = self.workspaces.len() as u32;
+        let new_name = name.unwrap_or_else(|| tr!("Workspace {}", index + 1));
 
         if index == count {
             // Let the xfconf callbacks handle everything.
+            let new_names = self
+                .workspaces
+                .iter()
+                .map(|workspace| workspace.name().to_owned())
+                .chain(std::iter::once(new_name))
+                .collect::<Vec<_>>();
+            self.set_xfconf_workspace_names(new_names);
             self.set_xfconf_workspace_count(count + 1);
         } else {
             // If we're inserting at or below the current workspace, increment active_space so we
@@ -554,13 +562,10 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
             }
             self.update_geometry(self.geometry.h, count + 1);
 
-            let new_id = rand::random::<u64>();
-            let new_name = name.unwrap_or_else(|| tr!("Workspace {}", index + 1));
-
             // Insert the new workspace ourselves, because the xfconf handler will just append to
             // the end.
             let new_position = position_for_workspace_index(index, self.geometry, count + 1);
-            let mut new_workspace = Workspace::new(new_id, &new_name, new_position, Rc::clone(&self.render_dirty));
+            let mut new_workspace = Workspace::new(rand::random(), &new_name, new_position, Rc::clone(&self.render_dirty));
             for output in self.outputs() {
                 if let Some(output_geom) = self.output_geometry(output) {
                     new_workspace.map_output(output, output_geom.loc);
