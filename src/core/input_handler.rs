@@ -40,7 +40,7 @@
 // FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 // DEALINGS IN THE SOFTWARE.
 
-use std::{ffi::OsString, process::Command, time::Duration};
+use std::{ffi::OsString, ops::ControlFlow, process::Command, time::Duration};
 
 use calloop::RegistrationToken;
 use gtk::gdk::ModifierType;
@@ -59,7 +59,7 @@ use smithay::{
     },
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
-        wayland_server::protocol::{wl_pointer, wl_surface::WlSurface},
+        wayland_server::protocol::wl_pointer,
     },
     utils::{IsAlive, Logical, Monotonic, Point, Rectangle, SERIAL_COUNTER, Serial, Size, Time},
     wayland::{
@@ -68,7 +68,6 @@ use smithay::{
         keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat,
         pointer_constraints::{PointerConstraint, with_pointer_constraint},
         seat::WaylandFocus,
-        shell::wlr_layer::Layer as WlrLayer,
         virtual_keyboard::VirtualKeyboardDevice,
     },
 };
@@ -86,9 +85,11 @@ use crate::{
         focus::{KeyboardFocusTarget, PointerFocusTarget},
         handlers::xfwl4_compositor_ui::ActionLocation,
         placement::FillMode,
+        scene::SceneVisitor,
         shell::{GrabTrigger, LayerSurfaceExt, ResizeEdge, SSD, TileMode, WindowElement},
         state::{Xfwl4Core, Xfwl4State},
         util::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Direction, DoubleClickState, LaptopLidState, XkbStateGdkExt},
+        workspaces::Workspace,
     },
 };
 
@@ -156,6 +157,158 @@ impl Default for InputState {
             last_user_interaction: Time::from(Duration::ZERO),
             virtual_keyboard_keymap_active: false,
         }
+    }
+}
+
+struct HitTestContext<'a> {
+    workspace: &'a Workspace,
+    layer_map: &'a LayerMap,
+    pos: Point<f64, Logical>,
+    output_geo: Rectangle<i32, Logical>,
+    output_scale: f64,
+}
+
+impl<'a> HitTestContext<'a> {
+    fn target_from_window(
+        &self,
+        window: &WindowElement,
+        surface_type: WindowSurfaceType,
+    ) -> Option<(PointerFocusTarget, Point<f64, Logical>)> {
+        self.workspace.window_location(window).and_then(|loc| {
+            window
+                .surface_under(self.pos - loc.to_f64(), surface_type, self.output_scale)
+                .map(|(surface, surf_loc)| (surface, (surf_loc + loc).to_f64()))
+        })
+    }
+
+    fn target_from_layer_surface(
+        &self,
+        layer_surface: &LayerSurface,
+        surface_type: WindowSurfaceType,
+    ) -> Option<(PointerFocusTarget, Point<f64, Logical>)> {
+        self.layer_map.layer_geometry(layer_surface).and_then(|layer_geom| {
+            layer_surface
+                .surface_under(self.pos - self.output_geo.loc.to_f64() - layer_geom.loc.to_f64(), surface_type)
+                .map(|(surface, loc)| {
+                    (
+                        PointerFocusTarget::from(surface),
+                        (loc + self.output_geo.loc + layer_geom.loc).to_f64(),
+                    )
+                })
+        })
+    }
+}
+
+impl<'a> SceneVisitor for HitTestContext<'a> {
+    type Break = (PointerFocusTarget, Point<f64, Logical>);
+
+    fn visit_window_popups(&mut self, window: &WindowElement) -> ControlFlow<Self::Break> {
+        let surface_type = if window.is_x11_popup_like() {
+            WindowSurfaceType::ALL
+        } else {
+            WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE
+        };
+        self.target_from_window(window, surface_type)
+            .map(ControlFlow::Break)
+            .unwrap_or(ControlFlow::Continue(()))
+    }
+
+    fn visit_window_surfaces(&mut self, window: &WindowElement) -> ControlFlow<Self::Break> {
+        self.target_from_window(window, WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE)
+            .map(ControlFlow::Break)
+            .unwrap_or(ControlFlow::Continue(()))
+    }
+
+    fn visit_layer_popups(&mut self, surface: &LayerSurface) -> ControlFlow<Self::Break> {
+        self.target_from_layer_surface(surface, WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE)
+            .map(ControlFlow::Break)
+            .unwrap_or(ControlFlow::Continue(()))
+    }
+
+    fn visit_layer_surfaces(&mut self, surface: &LayerSurface) -> ControlFlow<Self::Break> {
+        self.target_from_layer_surface(surface, WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE)
+            .map(ControlFlow::Break)
+            .unwrap_or(ControlFlow::Continue(()))
+    }
+
+    fn visit_cycle_wireframe(&mut self) -> ControlFlow<Self::Break> {
+        ControlFlow::Continue(())
+    }
+}
+
+enum SceneKeyboardFocusTarget {
+    Window(WindowElement),
+    LayerSurface(LayerSurface),
+    PreservePreviousFocus,
+}
+
+struct KeyboardFocusContext<'a> {
+    hit_test_context: HitTestContext<'a>,
+}
+
+impl<'a> SceneVisitor for KeyboardFocusContext<'a> {
+    type Break = SceneKeyboardFocusTarget;
+
+    fn visit_window_popups(&mut self, window: &WindowElement) -> ControlFlow<Self::Break> {
+        let surface_type = if window.is_x11_popup_like() {
+            WindowSurfaceType::ALL
+        } else {
+            WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE
+        };
+        self.hit_test_context
+            .target_from_window(window, surface_type)
+            .map(|_| ControlFlow::Break(SceneKeyboardFocusTarget::Window(window.clone())))
+            .unwrap_or(ControlFlow::Continue(()))
+    }
+
+    fn visit_window_surfaces(&mut self, window: &WindowElement) -> ControlFlow<Self::Break> {
+        self.hit_test_context
+            .target_from_window(window, WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE)
+            .map(|_| ControlFlow::Break(SceneKeyboardFocusTarget::Window(window.clone())))
+            .unwrap_or(ControlFlow::Continue(()))
+    }
+
+    fn visit_layer_popups(&mut self, surface: &LayerSurface) -> ControlFlow<Self::Break> {
+        if self
+            .hit_test_context
+            .target_from_layer_surface(surface, WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE)
+            .is_some()
+        {
+            if surface.can_receive_keyboard_focus() {
+                ControlFlow::Break(SceneKeyboardFocusTarget::LayerSurface(surface.clone()))
+            } else {
+                // If the user clicks on a non-focusable layer surface's popup, we should stop
+                // here; otherwise we'll transfer focus to something underneath the layer surface,
+                // if anything is there.  Other machinery will transfer keyboard focus to the popup
+                // itself if needed.
+                ControlFlow::Break(SceneKeyboardFocusTarget::PreservePreviousFocus)
+            }
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+
+    fn visit_layer_surfaces(&mut self, surface: &LayerSurface) -> ControlFlow<Self::Break> {
+        if self
+            .hit_test_context
+            .target_from_layer_surface(surface, WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE)
+            .is_some()
+        {
+            if surface.can_receive_keyboard_focus() {
+                ControlFlow::Break(SceneKeyboardFocusTarget::LayerSurface(surface.clone()))
+            } else {
+                // If the user clicks on a non-focusable layer surface, we should stop here; otherwise
+                // we'll transfer focus to something underneath the layer surface, if anything is
+                // there.
+                ControlFlow::Break(SceneKeyboardFocusTarget::PreservePreviousFocus)
+            }
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+
+    fn visit_cycle_wireframe(&mut self) -> ControlFlow<Self::Break> {
+        ControlFlow::Continue(())
     }
 }
 
@@ -1578,58 +1731,29 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             && let Some(output) = { self.core.workspace_manager.output_under(location).next().cloned() }
             && let Some(output_geo) = self.core.workspace_manager.output_geometry(&output)
         {
-            if let Some(window) = self.core.workspace_manager.active_workspace().fullscreen_window_for_output(&output)
-                && let Some((_, _)) = window.surface_under(
-                    location - output_geo.loc.to_f64(),
-                    WindowSurfaceType::ALL,
-                    output.current_scale().fractional_scale(),
-                )
-            {
-                self.focus_window(&window, serial, None);
-            } else {
-                let upper_layer_focus = {
-                    let layers = layer_map_for_output(&output);
-
-                    layer_surface_under(
-                        &layers,
-                        &[WlrLayer::Overlay, WlrLayer::Top, WlrLayer::Bottom, WlrLayer::Background],
-                        location - output_geo.loc.to_f64(),
-                        WindowSurfaceType::POPUP,
-                    )
-                    .map(|(layer, _, _)| layer.clone())
-                    .or_else(|| {
-                        layer_surface_under(
-                            &layers,
-                            &[WlrLayer::Overlay, WlrLayer::Top],
-                            location - output_geo.loc.to_f64(),
-                            WindowSurfaceType::TOPLEVEL,
-                        )
-                        .filter(|(layer, _, _)| layer.can_receive_keyboard_focus())
-                        .map(|(layer, _, _)| layer.clone())
-                    })
+            let target = {
+                let workspace = self.core.workspace_manager.active_workspace();
+                let layer_map = layer_map_for_output(&output);
+                let mut keyboard_focus_context = KeyboardFocusContext {
+                    hit_test_context: HitTestContext {
+                        workspace,
+                        layer_map: &layer_map,
+                        pos: location,
+                        output_geo,
+                        output_scale: output.current_scale().fractional_scale(),
+                    },
                 };
+                keyboard_focus_context.walk_scene(workspace, &layer_map, &output)
+            };
 
-                if let Some(layer) = upper_layer_focus {
-                    self.focus_target(layer, serial, None);
-                } else if let Some((window, _)) = {
-                    let workspace = self.core.workspace_manager.active_workspace_mut();
-                    workspace.window_under(location).map(|(w, p)| (w.clone(), p))
-                } {
+            match target {
+                Some(SceneKeyboardFocusTarget::Window(window)) => {
                     self.activate_window(&window, self.core.config.raise_on_focus(), self.core.config.activate_action(), None);
-                } else if let Some(layer) = {
-                    let layers = layer_map_for_output(&output);
-
-                    layer_surface_under(
-                        &layers,
-                        &[WlrLayer::Bottom, WlrLayer::Background],
-                        location - output_geo.loc.to_f64(),
-                        WindowSurfaceType::TOPLEVEL,
-                    )
-                    .filter(|(layer, _, _)| layer.can_receive_keyboard_focus())
-                    .map(|(layer, _, _)| layer.clone())
-                } {
-                    self.focus_target(layer, serial, None);
                 }
+                Some(SceneKeyboardFocusTarget::LayerSurface(layer_surface)) => {
+                    self.focus_target(layer_surface, serial, None);
+                }
+                Some(SceneKeyboardFocusTarget::PreservePreviousFocus) | None => (),
             }
         }
     }
@@ -1658,53 +1782,19 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                         .session_lock_surface_for_output(output)
                         .map(|surface| (PointerFocusTarget::WlSurface(surface), geom.loc.to_f64()))
                 })
-        } else if let Some(workspace) = self.core.workspace_manager.workspaces().get(workspace_num as usize) {
-            let output = output_for_pos()?;
-            let output_geo = self.core.workspace_manager.output_geometry(output).unwrap();
-            let output_scale = output.current_scale().fractional_scale();
-            let layers = layer_map_for_output(output);
-
-            let mut under = None;
-            if let Some((surface, loc)) = workspace
-                .fullscreen_window_for_output(output)
-                .and_then(|w| w.surface_under(pos - output_geo.loc.to_f64(), WindowSurfaceType::ALL, output_scale))
-            {
-                under = Some((surface, loc + output_geo.loc));
-            } else if let Some(focus) = layer_surface_under(
-                &layers,
-                &[WlrLayer::Overlay, WlrLayer::Top, WlrLayer::Bottom, WlrLayer::Background],
-                pos - output_geo.loc.to_f64(),
-                WindowSurfaceType::POPUP,
-            )
-            .map(|(_, surface, loc)| (PointerFocusTarget::from(surface), loc + output_geo.loc))
-            {
-                under = Some(focus)
-            } else if let Some(focus) = layer_surface_under(
-                &layers,
-                &[WlrLayer::Overlay, WlrLayer::Top],
-                pos - output_geo.loc.to_f64(),
-                WindowSurfaceType::TOPLEVEL,
-            )
-            .map(|(_, surface, loc)| (PointerFocusTarget::from(surface), loc + output_geo.loc))
-            {
-                under = Some(focus)
-            } else if let Some(focus) = workspace.window_under(pos).and_then(|(window, loc)| {
-                window
-                    .surface_under(pos - loc.to_f64(), WindowSurfaceType::ALL, output_scale)
-                    .map(|(surface, surf_loc)| (surface, surf_loc + loc))
-            }) {
-                under = Some(focus);
-            } else if let Some(focus) = layer_surface_under(
-                &layers,
-                &[WlrLayer::Bottom, WlrLayer::Background],
-                pos - output_geo.loc.to_f64(),
-                WindowSurfaceType::TOPLEVEL,
-            )
-            .map(|(_, surface, loc)| (PointerFocusTarget::from(surface), loc + output_geo.loc))
-            {
-                under = Some(focus)
+        } else if let Some(workspace) = self.core.workspace_manager.workspaces().get(workspace_num as usize)
+            && let Some(output) = output_for_pos()
+            && let Some(output_geo) = self.core.workspace_manager.output_geometry(output)
+        {
+            let layer_map = layer_map_for_output(output);
+            let mut hit_test_context = HitTestContext {
+                workspace,
+                layer_map: &layer_map,
+                pos,
+                output_geo,
+                output_scale: output.current_scale().fractional_scale(),
             };
-            under.map(|(s, l)| (s, l.to_f64()))
+            hit_test_context.walk_scene(workspace, &layer_map, output)
         } else {
             None
         }
@@ -2133,22 +2223,6 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
             self.loop_handle.remove(token);
         }
     }
-}
-
-fn layer_surface_under<'a>(
-    layers: &'a LayerMap,
-    wlr_layers: &[WlrLayer],
-    pos: Point<f64, Logical>,
-    surface_type: WindowSurfaceType,
-) -> Option<(&'a LayerSurface, WlSurface, Point<i32, Logical>)> {
-    wlr_layers.iter().find_map(|wlr_layer| {
-        layers.layers_on(*wlr_layer).rev().find_map(|layer| {
-            let layer_loc = layers.layer_geometry(layer)?.loc;
-            layer
-                .surface_under(pos - layer_loc.to_f64(), surface_type)
-                .map(|(surface, loc)| (layer, surface, loc + layer_loc))
-        })
-    })
 }
 
 fn check_pointer_constraints<BackendData: Backend>(

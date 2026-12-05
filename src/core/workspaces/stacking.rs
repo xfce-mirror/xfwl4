@@ -37,7 +37,6 @@ use crate::{
     core::{
         shell::{WindowElement, WorkspaceLocation},
         state::Xfwl4Core,
-        workspaces::WindowStackingLayer,
     },
 };
 
@@ -148,7 +147,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
     }
 
     fn update_window_stacking_serial_internal(&self, window: &WindowElement) -> SerialUpdateResult {
-        if window.stacking_layer() == WindowStackingLayer::System {
+        if window.is_system_ui() {
             SerialUpdateResult::NoChanges
         } else if window.minimized() {
             let mut serials = window.stacking_serials_mut();

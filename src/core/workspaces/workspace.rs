@@ -339,7 +339,26 @@ impl Workspace {
     }
 
     pub fn fullscreen_window_for_output(&self, output: &Output) -> Option<WindowElement> {
-        self.fullscreen_windows.get(output).cloned()
+        self.fullscreen_windows
+            .get(output)
+            .filter(|window| !self.minimized_windows.contains_key(*window))
+            .cloned()
+    }
+
+    pub fn foreground_fullscreen_window_for_output(&self, output: &Output) -> Option<WindowElement> {
+        self.fullscreen_window_for_output(output).filter(|fullscreen| {
+            self.active_window
+                .as_ref()
+                .is_none_or(|active| active == fullscreen || active.is_above_fullscreen())
+        })
+    }
+
+    pub fn fullscreen_outputs_for_window(&self, window: &WindowElement) -> Vec<Output> {
+        self.fullscreen_windows
+            .iter()
+            .filter_map(|(output, fs_window)| (window == fs_window).then_some(output))
+            .cloned()
+            .collect()
     }
 
     pub(super) fn set_window_minimized(&mut self, window: &WindowElement) -> bool {

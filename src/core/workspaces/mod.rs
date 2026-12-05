@@ -22,7 +22,7 @@ use smithay::{
     input::Seat,
     output::Output,
     reexports::{wayland_protocols::xdg::shell::server::xdg_toplevel, wayland_server::Resource},
-    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Size},
 };
 
 use crate::{
@@ -325,6 +325,33 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             self.update_window_decorations_scale(window);
             #[cfg(feature = "xwayland")]
             self.x11_window_send_configure(window);
+        }
+    }
+
+    fn fullscreen_window_centered_location(output_geom: Rectangle<i32, Logical>, window_size: Size<i32, Logical>) -> Point<i32, Logical> {
+        let output_size = output_geom.size.to_f64();
+        let window_size = window_size.to_f64();
+        let offset =
+            Point::<f64, Logical>::from(((output_size.w - window_size.w) / 2., (output_size.h - window_size.h) / 2.)).to_i32_round();
+        output_geom.loc + offset
+    }
+
+    pub(in crate::core) fn recenter_fullscreen_window(&mut self, window: &WindowElement) {
+        let Some(geom) = self.core.workspace_manager.window_geometry(window).filter(|geom| !geom.is_empty()) else {
+            return;
+        };
+
+        let mut relocated = false;
+        for output in self.core.workspace_manager.fullscreen_outputs_for_window(window) {
+            if let Some(output_geom) = self.core.workspace_manager.output_geometry(&output) {
+                let location = Self::fullscreen_window_centered_location(output_geom, geom.size);
+                self.relocate_window(window, location);
+                relocated = true;
+            }
+        }
+
+        if relocated {
+            self.core.set_pointer_focus_dirty();
         }
     }
 
@@ -1092,10 +1119,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     layer,
                     WindowStackingLayer::AlwaysOnBottom | WindowStackingLayer::Background
                 ));
-                let _ = surface.set_above(matches!(
-                    layer,
-                    WindowStackingLayer::AlwaysOnTop | WindowStackingLayer::Overlay | WindowStackingLayer::System
-                ));
+                let _ = surface.set_above(layer >= WindowStackingLayer::AlwaysOnTop);
                 self.x11_update_window_stacking_order();
             }
 
@@ -1161,19 +1185,20 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
     pub(in crate::core) fn set_window_fullscreen(&mut self, window: &WindowElement, output: Option<Output>) {
         if window.capabilities().contains(WindowCapabilities::FULLSCREEN) {
-            let record_fullscreen = |window: &WindowElement, current_geometry: Option<Rectangle<i32, Logical>>| {
+            self.set_window_shaded(window, false);
+
+            let current_geometry = self.core.workspace_manager.window_geometry(window).filter(|geom| !geom.is_empty());
+            let record_fullscreen = || {
                 let mut props = window.props();
                 if !props.is_fullscreened {
                     props.pre_fullscreen_layout = Some(props.window_layout);
                     props.window_layout = WindowLayout::Normal;
                     props.anchored_output = None;
                     if props.saved_geom.is_none() {
-                        props.saved_geom = current_geometry.filter(|geom| !geom.is_empty());
+                        props.saved_geom = current_geometry;
                     }
                 }
             };
-
-            self.set_window_shaded(window, false);
 
             let workspace = self.core.workspace_manager.active_workspace_mut();
             let output_and_geometry = output
@@ -1181,23 +1206,19 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 .or_else(|| self.core.workspace_manager.outputs().next().cloned())
                 .and_then(|output| self.core.workspace_manager.output_geometry(&output).map(|geom| (output, geom)));
 
-            if let Some((output, geometry)) = output_and_geometry {
-                // NOTE: This is only one part of the solution. We can set the
-                // location and configure size here, but the surface should be rendered fullscreen
-                // independently from its buffer size
-
+            if let Some((output, output_geom)) = output_and_geometry {
                 let (fullscreened, old_fullscreen_windows) = match window.0.underlying_surface() {
                     WindowSurface::Wayland(surface) => {
                         let (fullscreened, old_fullscreen_window) =
                             if let Ok(client) = self.core.display_handle.get_client(surface.wl_surface().id()) {
                                 let wl_output = output.client_outputs(&client).last();
 
-                                record_fullscreen(window, self.core.workspace_manager.window_geometry(window));
+                                record_fullscreen();
                                 self.disable_decorations_for_window(window);
 
                                 surface.with_pending_state(|state| {
                                     state.states.set(xdg_toplevel::State::Fullscreen);
-                                    state.size = Some(geometry.size);
+                                    state.size = Some(output_geom.size);
                                     state.fullscreen_output = wl_output;
                                 });
                                 tracing::trace!("Fullscreening: {:?}", window);
@@ -1217,10 +1238,10 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
                     #[cfg(feature = "xwayland")]
                     WindowSurface::X11(surface) => {
-                        record_fullscreen(window, self.core.workspace_manager.window_geometry(window));
+                        record_fullscreen();
                         self.disable_decorations_for_window(window);
                         let _ = surface.set_fullscreen(true);
-                        let _ = surface.configure(window.x11_client_rect(geometry));
+                        let _ = surface.configure(window.x11_client_rect(output_geom));
                         tracing::trace!("Fullscreening: {:?}", window);
                         (true, self.core.workspace_manager.set_window_fullscreen(window, &output))
                     }
@@ -1234,6 +1255,11 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
                 if fullscreened {
                     window.props().is_fullscreened = true;
+
+                    if let WindowSurface::Wayland(_) = window.0.underlying_surface() {
+                        self.recenter_fullscreen_window(window);
+                    }
+
                     self.update_window_capabilities(window);
                     self.core.toplevel_changed(
                         window,
@@ -1316,6 +1342,10 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                             let _ = surface.configure(workspace.window_bbox(window));
                         }
                     }
+                }
+
+                if let Some(saved_geom) = saved_geom {
+                    self.relocate_window(window, saved_geom.loc);
                 }
             }
 

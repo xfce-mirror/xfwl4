@@ -40,7 +40,7 @@
 // FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 // DEALINGS IN THE SOFTWARE.
 
-use std::{cell::Cell, collections::HashMap, time::Duration};
+use std::{cell::Cell, collections::HashMap, ops::ControlFlow, time::Duration};
 
 use anyhow::anyhow;
 use smithay::{
@@ -58,7 +58,7 @@ use smithay::{
         },
     },
     desktop::{
-        LayerSurface, PopupManager, layer_map_for_output,
+        LayerMap, LayerSurface, PopupManager, layer_map_for_output,
         space::{SpaceElement, SpaceRenderElements, SurfaceTree},
         utils::{
             OutputPresentationFeedback, send_dmabuf_feedback_surface_tree, send_frames_surface_tree,
@@ -66,7 +66,7 @@ use smithay::{
             update_surface_primary_scanout_output, with_surfaces_surface_tree,
         },
     },
-    input::pointer::CursorImageStatus,
+    input::{Seat, pointer::CursorImageStatus},
     output::Output,
     reexports::{
         calloop::{
@@ -98,13 +98,20 @@ use crate::{
     backend::{AsGlesRenderer, Backend, FromGlesError},
     core::{
         config::Xfwl4Config,
-        cycle::CyclingPhase,
-        drawing::{PointerRenderElement, find_pointer::FindPointerOverlay, shadows::ShadowKey, zoom::ZoomedRenderElement},
+        cycle::{CyclingPhase, CyclingState},
+        drawing::{
+            PointerRenderElement,
+            find_pointer::FindPointerOverlay,
+            shadows::{ShadowCache, ShadowKey},
+            wireframe::Wireframe,
+            zoom::ZoomedRenderElement,
+        },
         handlers::data_device::DndIcon,
-        shell::WindowRenderElement,
+        scene::SceneVisitor,
+        shell::{WindowElement, WindowRenderElement},
         state::{Xfwl4Core, Xfwl4State},
         util::OutputImageCopyExt,
-        workspaces::{WindowStackingLayer, Workspace},
+        workspaces::Workspace,
     },
     protocols::wlr_screencopy::WlrFrame,
 };
@@ -223,6 +230,181 @@ where
     clear_color: Color32F,
 }
 
+struct RenderContext<'a, R, BackendData>
+where
+    R: Renderer + ImportAll + ImportMem + AsGlesRenderer,
+    R::TextureId: Clone + Send + 'static,
+    <R as smithay::backend::renderer::RendererSuper>::Error: FromGlesError,
+    BackendData: Backend + 'static,
+{
+    workspace: &'a Workspace,
+    layer_map: &'a LayerMap,
+    output_geo: Rectangle<i32, Logical>,
+    renderer: &'a mut R,
+    scale: Scale<f64>,
+    alpha: f32,
+    config: &'a Xfwl4Config,
+    seat: &'a Seat<Xfwl4State<BackendData>>,
+    dock_shadow_cache: Option<&'a ShadowCache>,
+    cycling_state: &'a CyclingState,
+    cycle_wireframe: Option<&'a mut Wireframe>,
+    render_elements: Vec<SpaceRenderElements<R, WindowRenderElement<R>>>,
+}
+
+impl<'a, R, BackendData> SceneVisitor for RenderContext<'a, R, BackendData>
+where
+    R: Renderer + ImportAll + ImportMem + AsGlesRenderer,
+    R::TextureId: Clone + Send + 'static,
+    <R as smithay::backend::renderer::RendererSuper>::Error: FromGlesError,
+    BackendData: Backend + 'static,
+{
+    type Break = ();
+
+    fn visit_window_popups(&mut self, window: &WindowElement) -> ControlFlow<Self::Break> {
+        if let Some(bbox) = self.workspace.window_bbox(window)
+            && let Some(element_geo) = self.workspace.window_geometry(window)
+        {
+            let element_loc = window.anchor_location_for_resize(element_geo.loc);
+            // A resize can grow the window onto another output before its workspace location
+            // catches up, so cull against where it will actually be drawn.
+            let bbox = Rectangle::new(bbox.loc + element_loc - element_geo.loc, bbox.size);
+            if self.output_geo.overlaps(bbox) {
+                let geometry_loc = SpaceElement::geometry(window).loc;
+                let render_location = (element_loc - geometry_loc - self.output_geo.loc).to_physical_precise_round(self.scale);
+
+                self.render_elements.extend(
+                    window
+                        .popup_render_elements::<R, WindowRenderElement<R>>(self.renderer, render_location, self.scale, self.alpha)
+                        .into_iter()
+                        .map(|elem| SpaceRenderElements::Element(Wrap::from(elem))),
+                );
+
+                if window.is_x11_popup_like() {
+                    self.render_elements.extend(
+                        AsRenderElements::<R>::render_elements::<WindowRenderElement<R>>(
+                            window,
+                            self.renderer,
+                            render_location,
+                            self.scale,
+                            self.alpha,
+                        )
+                        .into_iter()
+                        .map(|elem| SpaceRenderElements::Element(Wrap::from(elem))),
+                    );
+                }
+            }
+        }
+
+        ControlFlow::Continue(())
+    }
+
+    fn visit_window_surfaces(&mut self, window: &WindowElement) -> ControlFlow<Self::Break> {
+        if let Some(bbox) = self.workspace.window_bbox(window)
+            && let Some(element_geo) = self.workspace.window_geometry(window)
+        {
+            let element_loc = window.anchor_location_for_resize(element_geo.loc);
+            // A resize can grow the window onto another output before its workspace location
+            // catches up, so cull against where it will actually be drawn.
+            let bbox = Rectangle::new(bbox.loc + element_loc - element_geo.loc, bbox.size);
+            if self.output_geo.overlaps(bbox) {
+                let geometry_loc = SpaceElement::geometry(window).loc;
+                let render_location = (element_loc - geometry_loc - self.output_geo.loc).to_physical_precise_round(self.scale);
+                self.render_elements.extend(
+                    AsRenderElements::<R>::render_elements::<WindowRenderElement<R>>(
+                        window,
+                        self.renderer,
+                        render_location,
+                        self.scale,
+                        self.alpha,
+                    )
+                    .into_iter()
+                    .map(|elem| SpaceRenderElements::Element(Wrap::from(elem))),
+                );
+            }
+        }
+
+        ControlFlow::Continue(())
+    }
+
+    fn visit_layer_popups(&mut self, surface: &LayerSurface) -> ControlFlow<Self::Break> {
+        if let Some(geo) = self.layer_map.layer_geometry(surface) {
+            let layer_location = geo.loc.to_physical_precise_round(self.scale);
+            for (popup, popup_offset) in PopupManager::popups_for_surface(surface.wl_surface()) {
+                let offset = (popup_offset - popup.geometry().loc).to_physical_precise_round(self.scale);
+                let popup_location = layer_location + offset;
+                self.render_elements.extend(
+                    render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+                        self.renderer,
+                        popup.wl_surface(),
+                        popup_location,
+                        self.scale,
+                        self.alpha,
+                        Kind::Unspecified,
+                    )
+                    .into_iter()
+                    .map(SpaceRenderElements::Surface),
+                );
+            }
+        }
+
+        ControlFlow::Continue(())
+    }
+
+    fn visit_layer_surfaces(&mut self, surface: &LayerSurface) -> ControlFlow<Self::Break> {
+        if let Some(geo) = self.layer_map.layer_geometry(surface) {
+            let location = geo.loc.to_physical_precise_round(self.scale);
+            self.render_elements.extend(
+                render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
+                    self.renderer,
+                    surface.wl_surface(),
+                    location,
+                    self.scale,
+                    self.alpha,
+                    Kind::Unspecified,
+                )
+                .into_iter()
+                .map(SpaceRenderElements::Surface),
+            );
+
+            if surface.layer() == Layer::Top
+                && let Some(shadow_cache) = self.dock_shadow_cache
+            {
+                let key = ShadowKey::for_undecorated(self.config);
+                let shadow_location = geo.loc.to_f64().to_physical(self.scale).to_i32_round::<i32>().to_f64();
+                let surface_size = geo.size.to_f64().to_physical(self.scale).to_i32_round::<i32>();
+                if let Some(elem) = shadow_cache.render_element(
+                    key,
+                    self.renderer.gles_renderer_mut(),
+                    shadow_location.to_f64(),
+                    self.scale,
+                    self.alpha,
+                    surface_size,
+                ) {
+                    self.render_elements
+                        .push(SpaceRenderElements::Element(Wrap::from(WindowRenderElement::Shadow(elem))));
+                }
+            }
+        }
+
+        ControlFlow::Continue(())
+    }
+
+    fn visit_cycle_wireframe(&mut self) -> ControlFlow<Self::Break> {
+        if self.cycling_state.cycling_phase() == CyclingPhase::Active
+            && let Some(cycle_wireframe) = self
+                .cycle_wireframe
+                .as_mut()
+                .filter(|wireframe| wireframe.should_render(self.seat))
+                .and_then(|wireframe| wireframe.render_element(self.renderer.gles_renderer_mut(), self.output_geo.loc, self.scale))
+                .map(|cycle_wireframe| SpaceRenderElements::Element(Wrap::from(WindowRenderElement::Wireframe(cycle_wireframe))))
+        {
+            self.render_elements.push(cycle_wireframe);
+        }
+
+        ControlFlow::Continue(())
+    }
+}
+
 impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
     fn render_active_workspace_elements<R>(
         &mut self,
@@ -235,190 +417,29 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         R::TextureId: Clone + Send + 'static,
         <R as smithay::backend::renderer::RendererSuper>::Error: FromGlesError,
     {
-        let mut render_elements = Vec::new();
-        let output_scale = output.current_scale().fractional_scale();
-        let scale = Scale::from(output_scale);
-        let output_geo = self.workspace_manager.output_geometry(output);
-        let show_dock_shadow = self.config.show_dock_shadow();
-
-        let layer_map = layer_map_for_output(output);
-        let (background, bottom, top, overlay) = {
-            let (lower, upper) = layer_map
-                .layers()
-                .rev()
-                .partition::<Vec<_>, _>(|surface| matches!(surface.layer(), Layer::Background | Layer::Bottom));
-            let (background, bottom) = lower
-                .into_iter()
-                .partition::<Vec<_>, _>(|surface| surface.layer() == Layer::Background);
-            let (top, overlay) = upper.into_iter().partition::<Vec<_>, _>(|surface| surface.layer() == Layer::Top);
-
-            (background, bottom, top, overlay)
-        };
-
-        // Top of z-order: wayland popups (from windows and layer surfaces) and X11 popup-like
-        // windows.  Without this, popups would be drawn at their parent's z-position, which puts
-        // a menu spawned by a buried window (or a Background panel) behind whatever's in front.
-        if let Some(output_geo) = output_geo {
+        if let Some(output_geo) = self.workspace_manager.output_geometry(output) {
             let workspace = self.workspace_manager.active_workspace();
-            for window in workspace.visible_windows().rev() {
-                let Some(bbox) = workspace.window_bbox(window) else {
-                    continue;
-                };
-                let Some(element_geo) = workspace.window_geometry(window) else {
-                    continue;
-                };
-                let element_loc = window.anchor_location_for_resize(element_geo.loc);
-                // A resize can grow the window onto another output before its workspace location
-                // catches up, so cull against where it will actually be drawn.
-                let bbox = Rectangle::new(bbox.loc + element_loc - element_geo.loc, bbox.size);
-                if !output_geo.overlaps(bbox) {
-                    continue;
-                }
-                let geometry_loc = SpaceElement::geometry(window).loc;
-                let render_location = (element_loc - geometry_loc - output_geo.loc).to_physical_precise_round(scale);
+            let layer_map = layer_map_for_output(output);
 
-                render_elements.extend(
-                    window
-                        .popup_render_elements::<R, WindowRenderElement<R>>(renderer, render_location, scale, alpha)
-                        .into_iter()
-                        .map(|elem| SpaceRenderElements::Element(Wrap::from(elem))),
-                );
-
-                if window.is_x11_popup_like() {
-                    render_elements.extend(
-                        AsRenderElements::<R>::render_elements::<WindowRenderElement<R>>(window, renderer, render_location, scale, alpha)
-                            .into_iter()
-                            .map(|elem| SpaceRenderElements::Element(Wrap::from(elem))),
-                    );
-                }
-            }
-        }
-
-        for surface in overlay.iter().chain(top.iter()).chain(bottom.iter()).chain(background.iter()) {
-            let Some(geo) = layer_map.layer_geometry(surface) else {
-                continue;
+            let mut render_context = RenderContext {
+                workspace,
+                layer_map: &layer_map,
+                output_geo,
+                renderer,
+                scale: output.current_scale().fractional_scale().into(),
+                alpha,
+                config: &self.config,
+                seat: &self.seat,
+                dock_shadow_cache: self.config.show_dock_shadow().then_some(self.decorations_resources.shadow_cache()),
+                cycling_state: &self.cycling_state,
+                cycle_wireframe: self.grab_state.wireframe_mut(),
+                render_elements: Vec::new(),
             };
-            let layer_location = geo.loc.to_physical_precise_round(output_scale);
-            for (popup, popup_offset) in PopupManager::popups_for_surface(surface.wl_surface()) {
-                let offset = (popup_offset - popup.geometry().loc).to_physical_precise_round(scale);
-                let popup_location = layer_location + offset;
-                render_elements.extend(
-                    render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
-                        renderer,
-                        popup.wl_surface(),
-                        popup_location,
-                        scale,
-                        alpha,
-                        Kind::Unspecified,
-                    )
-                    .into_iter()
-                    .map(SpaceRenderElements::Surface),
-                );
-            }
+            render_context.walk_scene(workspace, &layer_map, output);
+            render_context.render_elements
+        } else {
+            Vec::new()
         }
-
-        let layer_toplevel_elements = |surfaces: &[&LayerSurface],
-                                       renderer: &mut R,
-                                       draw_shadow: bool,
-                                       config: &Xfwl4Config|
-         -> Vec<SpaceRenderElements<R, WindowRenderElement<R>>> {
-            let mut out = Vec::new();
-            for surface in surfaces {
-                let Some(geo) = layer_map.layer_geometry(surface) else {
-                    continue;
-                };
-                let location = geo.loc.to_physical_precise_round(output_scale);
-                out.extend(
-                    render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
-                        renderer,
-                        surface.wl_surface(),
-                        location,
-                        scale,
-                        alpha,
-                        Kind::Unspecified,
-                    )
-                    .into_iter()
-                    .map(SpaceRenderElements::Surface),
-                );
-                if draw_shadow {
-                    let key = ShadowKey::for_undecorated(config);
-                    let shadow_location = geo.loc.to_f64().to_physical(scale).to_i32_round::<i32>().to_f64();
-                    let surface_size = geo.size.to_f64().to_physical(scale).to_i32_round::<i32>();
-                    if let Some(elem) = self.decorations_resources.shadow_cache().render_element(
-                        key,
-                        renderer.gles_renderer_mut(),
-                        shadow_location.to_f64(),
-                        scale,
-                        alpha,
-                        surface_size,
-                    ) {
-                        out.push(SpaceRenderElements::Element(Wrap::from(WindowRenderElement::Shadow(elem))));
-                    }
-                }
-            }
-            out
-        };
-
-        render_elements.extend(layer_toplevel_elements(&overlay, renderer, false, &self.config));
-        render_elements.extend(layer_toplevel_elements(&top, renderer, show_dock_shadow, &self.config));
-
-        if let Some(output_geo) = output_geo {
-            let mut cycle_wireframe = (self.cycling_state.cycling_phase() == CyclingPhase::Active)
-                .then(|| {
-                    self.grab_state
-                        .wireframe_mut()
-                        .filter(|wireframe| wireframe.should_render(&self.seat))
-                        .and_then(|wireframe| wireframe.render_element(renderer.gles_renderer_mut(), output_geo.loc, scale))
-                })
-                .flatten();
-
-            let workspace = self.workspace_manager.active_workspace();
-            for window in workspace.visible_windows().rev() {
-                if window.is_x11_popup_like() {
-                    continue;
-                }
-                let Some(bbox) = workspace.window_bbox(window) else {
-                    continue;
-                };
-                let Some(element_geo) = workspace.window_geometry(window) else {
-                    continue;
-                };
-                let element_loc = window.anchor_location_for_resize(element_geo.loc);
-                // A resize can grow the window onto another output before its workspace location
-                // catches up, so cull against where it will actually be drawn.
-                let bbox = Rectangle::new(bbox.loc + element_loc - element_geo.loc, bbox.size);
-                if !output_geo.overlaps(bbox) {
-                    continue;
-                }
-
-                if cycle_wireframe.is_some() && window.stacking_layer() < WindowStackingLayer::System {
-                    render_elements.extend(
-                        cycle_wireframe
-                            .take()
-                            .map(|elem| SpaceRenderElements::Element(Wrap::from(WindowRenderElement::Wireframe(elem)))),
-                    );
-                }
-
-                let geometry_loc = SpaceElement::geometry(window).loc;
-                let render_location = (element_loc - geometry_loc - output_geo.loc).to_physical_precise_round(scale);
-                render_elements.extend(
-                    AsRenderElements::<R>::render_elements::<WindowRenderElement<R>>(window, renderer, render_location, scale, alpha)
-                        .into_iter()
-                        .map(|elem| SpaceRenderElements::Element(Wrap::from(elem))),
-                );
-            }
-
-            render_elements.extend(
-                cycle_wireframe
-                    .take()
-                    .map(|elem| SpaceRenderElements::Element(Wrap::from(WindowRenderElement::Wireframe(elem)))),
-            );
-        }
-
-        render_elements.extend(layer_toplevel_elements(&bottom, renderer, false, &self.config));
-        render_elements.extend(layer_toplevel_elements(&background, renderer, false, &self.config));
-
-        render_elements
     }
 
     fn schedule_next_cursor_frame(&self, output: &Output) {
@@ -545,20 +566,18 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
             } else {
                 (vec![], CLEAR_COLOR_BLACK)
             }
-        } else if let Some(window) = self.workspace_manager.active_workspace().fullscreen_window_for_output(output) {
-            let scale = output.current_scale().fractional_scale().into();
-            let elements = AsRenderElements::<R>::render_elements(&window, renderer, (0, 0).into(), scale, 1.0)
-                .into_iter()
-                .map(|elem: WindowRenderElement<R>| BaseOutputRenderElements::Window(Wrap::from(elem)))
-                .collect::<Vec<_>>();
-            (elements, CLEAR_COLOR_FULLSCREEN)
         } else {
             let elements = self
                 .render_active_workspace_elements(renderer, output, 1.)
                 .into_iter()
                 .map(BaseOutputRenderElements::Space)
                 .collect::<Vec<_>>();
-            (elements, CLEAR_COLOR)
+            let clear_color = self
+                .workspace_manager
+                .active_workspace()
+                .foreground_fullscreen_window_for_output(output)
+                .map_or(CLEAR_COLOR, |_| CLEAR_COLOR_FULLSCREEN);
+            (elements, clear_color)
         };
 
         let pointer_elements = pointer_elements.into_iter().map(BaseOutputRenderElements::from).collect();

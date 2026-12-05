@@ -393,7 +393,11 @@ impl<BackendData: Backend> CompositorHandler for Xfwl4State<BackendData> {
                     self.core.queue_window_session_sync(&window);
                 }
 
-                if &root == surface {
+                if window.fullscreened() {
+                    if bbox_changed {
+                        self.recenter_fullscreen_window(&window);
+                    }
+                } else if &root == surface {
                     let buffer_offset = with_states(surface, |states| {
                         states.cached_state.get::<SurfaceAttributes>().current().buffer_delta.take()
                     });

@@ -1062,6 +1062,15 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
         }
     }
 
+    pub fn fullscreen_outputs_for_window(&self, window: &WindowElement) -> Vec<Output> {
+        self.workspaces
+            .iter()
+            .flat_map(|workspace| workspace.fullscreen_outputs_for_window(window))
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
     pub(super) fn set_window_workspace_num(&mut self, window: &WindowElement, workspace_loc: WorkspaceLocation) {
         let is_minimized = window.minimized();
 
