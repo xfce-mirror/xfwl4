@@ -239,10 +239,8 @@ pub fn wait_for_vt_switch() {
                 && let Ok(active_vt) = active_tty.chars().skip(3).collect::<String>().trim().parse::<u32>()
             {
                 if active_vt == vt_num {
-                    tracing::debug!("Active VT matches");
                     break;
                 } else {
-                    tracing::debug!("Active VT is {active_vt}; waiting for {vt_num}",);
                     thread::sleep(SLEEP_TIME);
                 }
             } else {
