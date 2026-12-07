@@ -261,7 +261,7 @@ pub fn shm_buffer_to_image_data(buffer: &WlBuffer, scale: u32) -> anyhow::Result
                 let pixel = unsafe { std::slice::from_raw_parts(ptr.add(pixel_offset), 4) };
                 let (r, b) = if bgr { (pixel[0], pixel[2]) } else { (pixel[2], pixel[0]) };
                 let a = if has_alpha { pixel[3] } else { 255 };
-                bytes.extend_from_slice(&[r, pixel[1], b, a]);
+                bytes.extend_from_slice(&[b, pixel[1], r, a]);
             }
         }
 
