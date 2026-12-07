@@ -363,6 +363,55 @@ pub struct OutputAndRect {
 
 impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     pub(in crate::core) fn initialize_outputs(&mut self) {
+        let enable_output = |state: &mut Xfwl4State<BackendData>,
+                             output: &Output,
+                             mode: Mode,
+                             scale: Option<Scale>,
+                             transform: Option<Transform>,
+                             location: Option<Point<i32, Logical>>| {
+            let output_name = output.name();
+
+            tracing::info!(
+                "Attempting to enable output {output_name} at {}x{}@{}Hz",
+                mode.size.w,
+                mode.size.h,
+                mode.refresh as f64 / 1_000.
+            );
+            match state.backend.set_output_mode(&mut state.core, output, mode) {
+                Ok((_, new_mode)) => {
+                    tracing::info!(
+                        "Enabled output {output_name} at {}x{}@{}Hz",
+                        new_mode.size.w,
+                        new_mode.size.h,
+                        new_mode.refresh as f64 / 1_000.
+                    );
+
+                    output.change_current_state(Some(new_mode), transform, scale, location);
+                    Some(output.clone())
+                }
+                Err(SetOutputModeError::SessionInactive) => {
+                    tracing::info!("Attempted to enable output {output_name} from config, but the session is inactive; deferring");
+
+                    let enable_change = OutputEnableChange {
+                        current_mode: Some(mode),
+                        scale,
+                        transform,
+                        location,
+                    };
+                    state
+                        .core
+                        .outputs_config
+                        .pending_enable_changes
+                        .insert(output.downgrade(), enable_change);
+                    None
+                }
+                Err(SetOutputModeError::Other(err)) => {
+                    tracing::warn!("Failed to configure output {output_name}: {err}");
+                    None
+                }
+            }
+        };
+
         let mut enabled_outputs = Vec::new();
 
         // First try to look up the default configurations for all outputs in xfconf, and enable
@@ -388,44 +437,15 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             let scale = default_config
                 .scale
                 .unwrap_or_else(|| guess_output_scale(output.physical_properties().size, Some(default_config.mode.size), &output.name()));
-
-            match self.backend.set_output_mode(&mut self.core, &output, default_config.mode) {
-                Ok((_, new_mode)) => {
-                    tracing::info!(
-                        "Enabled output {} at {}x{}@{}Hz",
-                        output.name(),
-                        new_mode.size.w,
-                        new_mode.size.h,
-                        new_mode.refresh as f64 / 1_000.
-                    );
-
-                    output.change_current_state(
-                        Some(new_mode),
-                        Some(default_config.transform),
-                        Some(scale),
-                        Some(default_config.position),
-                    );
-
-                    enabled_outputs.push(output);
-                }
-                Err(SetOutputModeError::SessionInactive) => {
-                    tracing::info!(
-                        "Attempted to enable output {} from config, but the session is inactive; deferring",
-                        output.name()
-                    );
-                    let enable_change = OutputEnableChange {
-                        current_mode: Some(default_config.mode),
-                        scale: Some(scale),
-                        transform: Some(default_config.transform),
-                        location: Some(default_config.position),
-                    };
-                    self.core
-                        .outputs_config
-                        .pending_enable_changes
-                        .insert(output.downgrade(), enable_change);
-                }
-                Err(SetOutputModeError::Other(err)) => tracing::warn!("Failed to configure output {}: {err}", output.name()),
-            }
+            let enabled = enable_output(
+                self,
+                &output,
+                default_config.mode,
+                Some(scale),
+                Some(default_config.transform),
+                Some(default_config.position),
+            );
+            enabled_outputs.extend(enabled);
         }
 
         if enabled_outputs.is_empty() {
@@ -452,37 +472,8 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                         acc + width
                     });
                     let position = (x, 0).into();
-
-                    match self.backend.set_output_mode(&mut self.core, &output, mode) {
-                        Ok((_, new_mode)) => {
-                            tracing::info!(
-                                "Enabled output {} at {}x{}@{}Hz",
-                                output.name(),
-                                new_mode.size.w,
-                                new_mode.size.h,
-                                new_mode.refresh as f64 / 1_000.
-                            );
-
-                            output.change_current_state(Some(new_mode), None, None, Some(position));
-                            enabled_outputs.push(output);
-                        }
-                        Err(SetOutputModeError::SessionInactive) => {
-                            tracing::info!(
-                                "Attempted to enable output {} from config, but the session is inactive; deferring",
-                                output.name()
-                            );
-                            let enable_change = OutputEnableChange {
-                                current_mode: Some(mode),
-                                location: Some(position),
-                                ..Default::default()
-                            };
-                            self.core
-                                .outputs_config
-                                .pending_enable_changes
-                                .insert(output.downgrade(), enable_change);
-                        }
-                        Err(SetOutputModeError::Other(err)) => tracing::warn!("Failed to configure output {}: {err}", output.name()),
-                    }
+                    let enabled = enable_output(self, &output, mode, None, None, Some(position));
+                    enabled_outputs.extend(enabled);
                 } else {
                     tracing::info!("No valid mode found for output {}", output.name());
                 }
