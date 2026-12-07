@@ -89,7 +89,7 @@ use smithay::{
         session::{Session, libseat},
     },
     desktop::utils::OutputPresentationFeedback,
-    output::{Mode as WlMode, Output, PhysicalProperties},
+    output::{Mode as WlMode, Output, OutputModeSource, PhysicalProperties},
     reexports::{
         calloop::{
             InsertError, LoopHandle, RegistrationToken,
@@ -967,6 +967,11 @@ fn enable_connector(
         planes.overlay = vec![];
     }
 
+    let mode_source = OutputModeSource::Static {
+        size: (drm_mode.size().0 as i32, drm_mode.size().1 as i32).into(),
+        scale: surface.output.current_scale().fractional_scale().into(),
+        transform: surface.output.current_transform(),
+    };
     let render_node = surface.render_node.as_ref().unwrap_or(&primary_gpu);
     let mut renderer = gpus.single_renderer(render_node).context("Failed to get renderer")?;
     let elements = build_drm_render_elements_for_outputs(core, &mut renderer, all_crtcs_and_outputs);
@@ -974,7 +979,7 @@ fn enable_connector(
         crtc,
         drm_mode,
         &[surface.connector],
-        &surface.output,
+        mode_source.clone(),
         Some(planes),
         &mut renderer,
         &elements,
@@ -982,7 +987,7 @@ fn enable_connector(
 
     let dmabuf_feedback = drm_output.with_compositor(|compositor| {
         compositor.set_debug_flags(debug_flags);
-
+        compositor.set_output_mode_source(mode_source);
         get_surface_dmabuf_feedback(primary_gpu, surface.render_node, scanout_node, gpus, compositor.surface())
     });
 
