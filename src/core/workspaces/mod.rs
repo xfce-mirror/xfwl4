@@ -738,6 +738,8 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         if let Some(mut window_decorations) = window.decorations_mut() {
             window_decorations.update(DecorationInput::Maximized(None));
         }
+        #[cfg(feature = "xwayland")]
+        self.core.xwayland_state.update_window_frame_extents(window);
         self.update_window_capabilities(window);
 
         let content_size = saved_geom.map(|mut geom| {
