@@ -52,8 +52,6 @@ use crate::{
 use anyhow::{Context, anyhow};
 use bytes::Bytes;
 
-#[cfg(feature = "egl")]
-use smithay::backend::renderer::ImportEgl;
 use smithay::{
     backend::{
         allocator::{
@@ -88,7 +86,7 @@ use smithay::{
         presentation::Refresh,
     },
 };
-use tracing::{info, trace, warn};
+use tracing::{trace, warn};
 use x11rb::{
     connection::Connection,
     protocol::{
@@ -310,13 +308,7 @@ pub fn init(config: X11Config) -> anyhow::Result<(EventLoop<'static, Xfwl4State<
             .context("Failed to create X11 surface")?,
     };
 
-    #[cfg_attr(not(feature = "egl"), allow(unused_mut))]
-    let mut renderer = unsafe { GlesRenderer::new(context) }.context("Failed to initialize renderer")?;
-
-    #[cfg(feature = "egl")]
-    if renderer.bind_wl_display(&display.handle()).is_ok() {
-        info!("EGL hardware-acceleration enabled");
-    }
+    let renderer = unsafe { GlesRenderer::new(context) }.context("Failed to initialize renderer")?;
 
     let dmabuf_formats = renderer.dmabuf_formats();
     let dmabuf_default_feedback = DmabufFeedbackBuilder::new(node.dev_id(), dmabuf_formats).build().unwrap();

@@ -44,8 +44,6 @@ use std::{collections::HashMap, time::Duration};
 
 use anyhow::{Context, anyhow};
 use bytes::Bytes;
-#[cfg(feature = "egl")]
-use smithay::backend::renderer::ImportEgl;
 #[cfg(feature = "debug-rendering")]
 use smithay::reexports::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use smithay::{
@@ -78,7 +76,7 @@ use smithay::{
         presentation::Refresh,
     },
 };
-use tracing::{info, warn};
+use tracing::warn;
 
 use crate::{
     backend::{Backend, KeyboardInputEvent, PointerInputEvent, SetOutputModeError, TranslatedInput, build_axis_frame},
@@ -149,28 +147,20 @@ impl Backend for WinitData {
     }
 
     fn dmabuf_constraints(&mut self, node: Option<DrmNode>) -> Option<DmabufConstraints> {
-        #[cfg(feature = "egl")]
-        {
-            let node = node.or_else(|| {
-                EGLDevice::device_for_display(self.backend.renderer().egl_context().display())
-                    .ok()
-                    .and_then(|dev| dev.try_get_render_node().ok().flatten())
-            })?;
-            let formats = Bind::<Dmabuf>::supported_formats(self.backend.renderer())?
-                .iter()
-                .fold(HashMap::<Fourcc, Vec<Modifier>>::new(), |mut map, fmt| {
-                    map.entry(fmt.code).or_default().push(fmt.modifier);
-                    map
-                })
-                .into_iter()
-                .collect();
-            Some(DmabufConstraints { node, formats })
-        }
-        #[cfg(not(feature = "egl"))]
-        {
-            let _ = node;
-            None
-        }
+        let node = node.or_else(|| {
+            EGLDevice::device_for_display(self.backend.renderer().egl_context().display())
+                .ok()
+                .and_then(|dev| dev.try_get_render_node().ok().flatten())
+        })?;
+        let formats = Bind::<Dmabuf>::supported_formats(self.backend.renderer())?
+            .iter()
+            .fold(HashMap::<Fourcc, Vec<Modifier>>::new(), |mut map, fmt| {
+                map.entry(fmt.code).or_default().push(fmt.modifier);
+                map
+            })
+            .into_iter()
+            .collect();
+        Some(DmabufConstraints { node, formats })
     }
 
     fn set_output_mode(&mut self, _core: &mut Xfwl4Core<Self>, _output: &Output, mode: Mode) -> Result<(bool, Mode), SetOutputModeError> {
@@ -255,7 +245,7 @@ pub fn init() -> anyhow::Result<(EventLoop<'static, Xfwl4State<WinitData>>, Xfwl
     };
 
     // if we failed to build dmabuf feedback we fall back to dmabuf v3
-    // Note: egl on Mesa requires either v4 or wl_drm (initialized with bind_wl_display)
+    // Note: egl on Mesa requires either v4 or wl_drm (we intentionally don't support wl_drm)
     let dmabuf_state = if let Some(default_feedback) = dmabuf_default_feedback {
         let mut dmabuf_state = DmabufState::new();
         let dmabuf_global = dmabuf_state.create_global_with_default_feedback::<Xfwl4State<WinitData>>(&display.handle(), &default_feedback);
@@ -265,11 +255,6 @@ pub fn init() -> anyhow::Result<(EventLoop<'static, Xfwl4State<WinitData>>, Xfwl
         let mut dmabuf_state = DmabufState::new();
         let dmabuf_global = dmabuf_state.create_global::<Xfwl4State<WinitData>>(&display.handle(), dmabuf_formats);
         (dmabuf_state, dmabuf_global, None)
-    };
-
-    #[cfg(feature = "egl")]
-    if backend.renderer().bind_wl_display(&display.handle()).is_ok() {
-        info!("EGL hardware-acceleration enabled");
     };
 
     let data = {

@@ -15,8 +15,6 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-#[cfg(feature = "egl")]
-use smithay::backend::renderer::ImportEgl;
 use smithay::{
     backend::{
         allocator::{Fourcc, dmabuf::Dmabuf, format::FormatSet},
@@ -182,30 +180,6 @@ impl ImportMemWl for X11Renderer<'_> {
 }
 
 impl ImportDmaWl for X11Renderer<'_> {}
-
-#[cfg(feature = "egl")]
-impl ImportEgl for X11Renderer<'_> {
-    fn bind_wl_display(&mut self, display: &smithay::reexports::wayland_server::DisplayHandle) -> Result<(), smithay::backend::egl::Error> {
-        self.0.bind_wl_display(display)
-    }
-
-    fn unbind_wl_display(&mut self) {
-        self.0.unbind_wl_display()
-    }
-
-    fn egl_reader(&self) -> Option<&smithay::backend::egl::display::EGLBufferReader> {
-        self.0.egl_reader()
-    }
-
-    fn import_egl_buffer(
-        &mut self,
-        buffer: &wl_buffer::WlBuffer,
-        surface: Option<&SurfaceData>,
-        damage: &[Rectangle<i32, Buffer>],
-    ) -> Result<Self::TextureId, Self::Error> {
-        self.0.import_egl_buffer(buffer, surface, damage)
-    }
-}
 
 impl AsMut<GlesRenderer> for X11Renderer<'_> {
     fn as_mut(&mut self) -> &mut GlesRenderer {

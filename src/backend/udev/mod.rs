@@ -60,13 +60,11 @@ use crate::{
 };
 
 use anyhow::{Context, anyhow};
-#[cfg(feature = "egl")]
-use smithay::backend::renderer::ImportEgl;
 use smithay::{
     backend::{
         allocator::{Fourcc, Modifier, dmabuf::Dmabuf, gbm::GbmDevice},
         drm::{DrmDeviceFd, DrmNode, NodeType},
-        egl::{self, EGLContext, EGLDevice, context::ContextPriority},
+        egl::{EGLContext, EGLDevice, context::ContextPriority},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
             Bind, DebugFlags, ImportDma, ImportMemWl,
@@ -505,26 +503,13 @@ pub fn init(config: UdevConfig) -> anyhow::Result<(EventLoop<'static, Xfwl4State
         }
     }
 
-    #[cfg_attr(not(feature = "egl"), allow(unused_mut))]
-    let mut renderer = state
+    let renderer = state
         .backend
         .gpus
         .single_renderer(&primary_gpu)
         .context("Failed to get renderer for primary GPU")?;
 
     state.core.update_shm_formats(renderer.shm_formats());
-
-    #[cfg(feature = "egl")]
-    {
-        info!(?primary_gpu, "Trying to initialize EGL Hardware Acceleration",);
-        match renderer.bind_wl_display(&display_handle) {
-            Ok(_) => info!("EGL hardware-acceleration enabled"),
-            Err(egl::Error::EglExtensionNotSupported(exts)) if exts.iter().all(|ext| *ext == "EGL_WL_bind_wayland_display") => {
-                info!("Failed to intialize EGL hardware-acceleration; this error is safe to ignore");
-            }
-            Err(err) => warn!(?err, "Failed to initialize EGL hardware-acceleration"),
-        }
-    }
 
     // init dmabuf support with format list from our primary gpu
     let dmabuf_formats = renderer.dmabuf_formats();

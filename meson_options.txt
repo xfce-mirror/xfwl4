@@ -7,13 +7,6 @@ option(
 )
 
 option(
-  'egl',
-  type: 'boolean',
-  value: true,
-  description: 'Whether or not to use EGL for rendering',
-)
-
-option(
   'xwayland',
   type: 'boolean',
   value: true,
