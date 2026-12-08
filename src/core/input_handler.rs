@@ -137,6 +137,7 @@ impl InputState {
 
     // Whether the user has touched anything since `when`, which is a window's own last interaction
     // time; a window that has never been interacted with can never be the most recent one.
+    #[cfg(feature = "xwayland")]
     pub(in crate::core) fn user_interacted_since(&self, when: Option<Time<Monotonic>>) -> bool {
         when.is_none_or(|when| when < self.last_user_interaction)
     }
@@ -870,7 +871,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
         if state == ButtonState::Pressed {
             if let Some(window) = &window {
                 if !window.is_override_redirect()
-                    && matches!(target, Some(PointerFocusTarget::WlSurface(_) | PointerFocusTarget::X11Surface(_)))
+                    && target.as_ref().is_some_and(PointerFocusTarget::is_client_surface)
                     && (button == BTN_LEFT || self.core.config.raise_with_any_button())
                 {
                     let do_raise = self.core.config.raise_on_click()

@@ -43,14 +43,12 @@
 use std::{cell::RefCell, collections::HashMap, sync::Mutex, time::Duration};
 
 use gettextrs::gettext;
-#[cfg(feature = "xwayland")]
-use smithay::desktop::WindowSurface;
 #[cfg(feature = "udev")]
 use smithay::wayland::{commit_timing::CommitTimerStateUserData, drm_syncobj::DrmSyncobjCachedState};
 
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
-    desktop::{LayerSurface, PopupKind, PopupManager, space::SpaceElement},
+    desktop::{LayerSurface, PopupKind, PopupManager, WindowSurface, space::SpaceElement},
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
     output::WeakOutput,
     reexports::{

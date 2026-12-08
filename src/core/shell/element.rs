@@ -1388,7 +1388,8 @@ where
             R::TextureId: Clone + Texture + 'static,
             <R as RendererSuper>::Error: FromGlesError,
         {
-            let config = window.user_data().get::<Xfwl4Config>();
+            #[cfg(not(feature = "xwayland"))]
+            let _ = popup_alpha;
 
             match window.underlying_surface() {
                 WindowSurface::Wayland(s) => render_elements_from_surface_tree::<_, WindowRenderElement<R>>(
@@ -1424,7 +1425,9 @@ where
                     let x11_elements =
                         AsRenderElements::<R>::render_elements::<WindowRenderElement<R>>(s, renderer, location, scale, alpha);
 
-                    let shadow_key = config
+                    let shadow_key = window
+                        .user_data()
+                        .get::<Xfwl4Config>()
                         .filter(|config| (is_popup && config.show_popup_shadow()) || (is_dock && config.show_dock_shadow()))
                         .map(|config| {
                             let frame_size = s.geometry().size.to_f64().to_physical(scale).to_i32_round();

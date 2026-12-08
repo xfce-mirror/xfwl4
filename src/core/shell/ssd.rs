@@ -208,11 +208,14 @@ pub(in crate::core) enum DecorationInput {
     WindowSize(Size<i32, Logical>),
     Scale(OutputScale),
     Title(Option<String>),
-    IconChanged { depends_on_theme: bool },
+    IconChanged {
+        depends_on_theme: bool,
+    },
     Active(bool),
     Maximized(Option<FillMode>),
     Shaded(bool),
     Sticky(bool),
+    #[cfg_attr(not(feature = "xwayland"), allow(unused))]
     HideTitlebarWhenMaximized(bool),
     TitlebarButtons(WindowCapabilities),
     Theme(DecorationTheme),

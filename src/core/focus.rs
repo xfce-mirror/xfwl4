@@ -159,6 +159,15 @@ impl KeyboardFocusTarget {
 }
 
 impl PointerFocusTarget {
+    pub(super) fn is_client_surface(&self) -> bool {
+        match self {
+            Self::WlSurface(_) => true,
+            #[cfg(feature = "xwayland")]
+            Self::X11Surface(_) => true,
+            Self::SSD(_) => false,
+        }
+    }
+
     fn inner_pointer_target<BackendData: Backend>(&self) -> &dyn PointerTarget<Xfwl4State<BackendData>> {
         match self {
             Self::WlSurface(w) => w,

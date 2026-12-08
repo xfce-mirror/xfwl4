@@ -1311,7 +1311,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         }
     }
 
-    pub(in crate::core) fn update_window_frame_extents(&self, window: &WindowElement) {
+    pub(in crate::core) fn x11_update_window_frame_extents(&self, window: &WindowElement) {
         self.core.xwayland_state.update_window_frame_extents(window);
         self.x11_window_send_configure(window);
     }
