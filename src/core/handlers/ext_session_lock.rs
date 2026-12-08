@@ -15,7 +15,14 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+
+use anyhow::Context;
+use calloop::{LoopHandle, channel, futures::executor};
+use gio::{BusType, DBusProxyFlags, prelude::DBusProxyExt};
 
 use smithay::{
     output::{Output, WeakOutput},
@@ -33,13 +40,22 @@ use crate::{
     util::OutputExt,
 };
 
+#[gdbus_codegen_macros::generate(
+    input_paths = ["resources/logind-dbus.xml"],
+    kind = "clients",
+    interface_prefix = "org.freedesktop.login1.",
+)]
+mod logind_api {}
+
+use logind_api::{manager::ManagerProxy, session::SessionProxy};
+
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Default)]
 enum LockState {
     #[default]
     Unlocked,
     Locking {
-        locker: SessionLocker,
+        locker: Option<SessionLocker>,
         client_id: ClientId,
         previous_focus: Option<KeyboardFocusTarget>,
         pending_outputs: Vec<WeakOutput>,
@@ -48,21 +64,29 @@ enum LockState {
         client_id: ClientId,
         previous_focus: Option<KeyboardFocusTarget>,
     },
-    Orphaned,
+    Orphaned {
+        since: Instant,
+        previous_focus: Option<KeyboardFocusTarget>,
+    },
 }
 
 pub struct ExtSessionLockState {
     manager_state: SessionLockManagerState,
     state: LockState,
     lock_surfaces: HashMap<Output, LockSurface>,
+    logind_session: Option<SessionProxy>,
 }
 
 impl ExtSessionLockState {
-    pub fn new<BackendData: Backend + 'static>(dh: &DisplayHandle) -> Self {
+    pub fn new<BackendData: Backend + 'static>(dh: &DisplayHandle, handle: LoopHandle<'static, Xfwl4State<BackendData>>) -> Self {
+        if let Err(err) = Self::watch_logind_unlock(handle) {
+            tracing::debug!(%err, "Logind lock recovery unavailable");
+        }
         Self {
             manager_state: SessionLockManagerState::new::<Xfwl4State<BackendData>, _>(dh, |client| !client.has_security_context()),
             state: LockState::default(),
             lock_surfaces: HashMap::new(),
+            logind_session: None,
         }
     }
 
@@ -87,21 +111,21 @@ impl ExtSessionLockState {
     }
 
     pub(super) fn output_locked(&mut self, output: &Output) {
-        if let LockState::Locking { pending_outputs, .. } = &mut self.state {
+        if let LockState::Locking {
+            locker,
+            client_id,
+            previous_focus,
+            pending_outputs,
+        } = &mut self.state
+        {
             pending_outputs.retain(|pending_output| pending_output != output && pending_output.is_alive());
 
             if pending_outputs.is_empty() {
-                let LockState::Locking {
-                    locker,
-                    client_id,
-                    previous_focus,
-                    ..
-                } = std::mem::replace(&mut self.state, LockState::Orphaned)
-                else {
-                    unreachable!()
+                let locker = locker.take().expect("Missing confirmation for pending session lock");
+                self.state = LockState::Locked {
+                    client_id: client_id.clone(),
+                    previous_focus: previous_focus.take(),
                 };
-
-                self.state = LockState::Locked { client_id, previous_focus };
                 // This isn't 100% spec compliant: the spec wants me to not send `locked` to the
                 // client until blanked frames have hit each monitor, but we do it here when
                 // blanked frames have been merely submitted to the hardware.  Doing the latter is
@@ -112,12 +136,111 @@ impl ExtSessionLockState {
     }
 
     pub(super) fn client_disconnected(&mut self, client_id: ClientId) {
-        if matches!(&self.state, LockState::Locked { client_id: lock_client_id, .. } | LockState::Locking { client_id: lock_client_id, .. } if client_id == *lock_client_id)
+        if let LockState::Locked {
+            client_id: owner,
+            previous_focus,
+        }
+        | LockState::Locking {
+            client_id: owner,
+            previous_focus,
+            ..
+        } = &mut self.state
+            && client_id == *owner
         {
-            tracing::warn!("Session lock client has quit without unlocking the session; session will remain locked forever");
-            self.state = LockState::Orphaned;
+            tracing::warn!("Session lock client disconnected; keeping the session locked");
+            self.state = LockState::Orphaned {
+                since: Instant::now(),
+                previous_focus: previous_focus.take(),
+            };
             self.lock_surfaces.clear();
         }
+    }
+
+    fn watch_logind_unlock<BackendData: Backend + 'static>(handle: LoopHandle<'static, Xfwl4State<BackendData>>) -> anyhow::Result<()> {
+        let (executor, scheduler) = executor()?;
+        let token = handle
+            .insert_source(
+                executor,
+                |result: anyhow::Result<(SessionProxy, channel::Channel<Instant>)>, _, state| match result {
+                    Ok((session, rx)) => match state.core.loop_handle.insert_source(rx, |event, _, state| {
+                        if let channel::Event::Msg(received_at) = event {
+                            state.recover_orphaned_lock(received_at);
+                        }
+                    }) {
+                        Ok(_) => state.core.protocol_delegates.ext_session_lock_state.logind_session = Some(session),
+                        Err(err) => tracing::debug!(%err, "Unable to register logind unlock receiver"),
+                    },
+                    Err(err) => tracing::debug!(%err, "Logind lock recovery unavailable"),
+                },
+            )
+            .map_err(|err| anyhow::anyhow!("Unable to register logind executor: {err}"))?;
+        if scheduler.schedule(Self::connect_logind()).is_err() {
+            handle.remove(token);
+            anyhow::bail!("Unable to schedule logind connection");
+        }
+        Ok(())
+    }
+
+    async fn connect_logind() -> anyhow::Result<(SessionProxy, channel::Channel<Instant>)> {
+        const LOGIND: &str = "org.freedesktop.login1";
+        let bus = gio::bus_get_future(BusType::System).await?;
+        let flags = DBusProxyFlags::DO_NOT_AUTO_START | DBusProxyFlags::DO_NOT_LOAD_PROPERTIES;
+        let timeout = Some(Duration::from_millis(250));
+        let manager_flags = flags | DBusProxyFlags::DO_NOT_CONNECT_SIGNALS;
+        let manager_path = "/org/freedesktop/login1";
+        let manager = ManagerProxy::new_future(&bus, manager_flags, Some(LOGIND), manager_path, timeout).await?;
+        let owner = manager.name_owner().context("No logind service owner")?;
+        let manager = ManagerProxy::new_future(&bus, manager_flags, Some(&owner), manager_path, timeout).await?;
+        let path = manager.get_session_by_pid_future(std::process::id()).await?;
+        let session = SessionProxy::new_future(&bus, flags, Some(LOGIND), path.as_str(), timeout).await?;
+        let (tx, rx) = channel::channel();
+        session.connect_unlock(move |session| {
+            // A replacement logind owner must not inherit the previous owner's session path.
+            if session.name_owner().as_ref() == Some(&owner) {
+                let _ = tx.send(Instant::now());
+            }
+        });
+        Ok((session, rx))
+    }
+}
+
+impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
+    pub(in crate::core) fn check_session_lock_client(&mut self) {
+        let lock = &mut self.core.protocol_delegates.ext_session_lock_state;
+        // The system Wayland backend can mark a protocol-error client dead without calling ClientData::disconnected.
+        if let LockState::Locking { client_id, .. } | LockState::Locked { client_id, .. } = &lock.state
+            && self
+                .core
+                .display_handle
+                .backend_handle()
+                .get_client_data(client_id.clone())
+                .is_err()
+        {
+            lock.client_disconnected(client_id.clone());
+            self.schedule_render();
+        }
+    }
+
+    fn recover_orphaned_lock(&mut self, received_at: Instant) {
+        let lock = &mut self.core.protocol_delegates.ext_session_lock_state;
+        if let LockState::Orphaned { since, previous_focus } = &mut lock.state
+            && received_at >= *since
+        {
+            let previous_focus = previous_focus.take();
+            tracing::info!("Recovering orphaned session lock on request from logind");
+            self.finish_session_unlock(previous_focus);
+        }
+    }
+
+    fn finish_session_unlock(&mut self, previous_focus: Option<KeyboardFocusTarget>) {
+        let lock = &mut self.core.protocol_delegates.ext_session_lock_state;
+        lock.state = LockState::Unlocked;
+        lock.lock_surfaces.clear();
+        if let Some(previous_focus) = previous_focus {
+            self.focus_target(previous_focus, SERIAL_COUNTER.next_serial(), None);
+        }
+        self.core.set_pointer_focus_dirty();
+        self.schedule_render();
     }
 }
 
@@ -154,7 +277,7 @@ impl<BackendData: Backend + 'static> SessionLockHandler for Xfwl4State<BackendDa
                 .collect::<Vec<_>>();
             if !pending_outputs.is_empty() {
                 self.core.protocol_delegates.ext_session_lock_state.state = LockState::Locking {
-                    locker: confirmation,
+                    locker: Some(confirmation),
                     client_id,
                     previous_focus,
                     pending_outputs,
@@ -213,15 +336,7 @@ impl<BackendData: Backend + 'static> SessionLockHandler for Xfwl4State<BackendDa
 
     fn unlock(&mut self) {
         if let LockState::Locked { previous_focus, .. } = &self.core.protocol_delegates.ext_session_lock_state.state {
-            let previous_focus = previous_focus.clone();
-            self.core.protocol_delegates.ext_session_lock_state.state = LockState::Unlocked;
-            self.core.protocol_delegates.ext_session_lock_state.lock_surfaces.clear();
-
-            if let Some(previous_focus) = previous_focus {
-                self.focus_target(previous_focus, SERIAL_COUNTER.next_serial(), None);
-            }
-
-            self.schedule_render();
+            self.finish_session_unlock(previous_focus.clone());
         }
     }
 }
