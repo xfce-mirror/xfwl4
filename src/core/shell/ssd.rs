@@ -1972,6 +1972,12 @@ impl WindowElement {
         RefMut::filter_map(self.decorations_cell().borrow_mut(), Option::as_mut).ok()
     }
 
+    pub(in crate::core) fn decorations_offset(&self) -> Point<i32, Logical> {
+        self.decorations()
+            .map(|decorations| decorations.decorations_offset())
+            .unwrap_or_default()
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn enable_decorations(
         &self,

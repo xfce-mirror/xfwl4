@@ -233,7 +233,7 @@ fn snap_resize_size<BackendData: Backend>(
     }
 
     let snap_width = data.core.config.snap_width();
-    let decor_offset = window.decorations().map(|d| d.decorations_offset()).unwrap_or_default();
+    let decor_offset = window.decorations_offset();
     let decor_size = window
         .decorations()
         .map(|d| {
@@ -348,7 +348,7 @@ fn send_resize_configure<BackendData: Backend>(data: &mut Xfwl4State<BackendData
         #[cfg(feature = "xwayland")]
         WindowSurface::X11(x11) => {
             if let Some(location) = data.core.workspace_manager.active_workspace().window_location(window) {
-                let mut rect = window.grow_rect_by_gtk_frame_extents(Rectangle::new(location, size));
+                let mut rect = window.x11_client_rect(Rectangle::new(location, size));
                 rect.size = data.x11_constrain_to_size_hints(x11, rect.size);
                 let _ = x11.configure_with_sync(rect, None);
             }
@@ -382,7 +382,7 @@ fn finish_resize_op<BackendData: Backend>(
         return;
     }
 
-    let decorations_offset = window.decorations().map(|d| d.decorations_offset()).unwrap_or_default();
+    let decorations_offset = window.decorations_offset();
 
     match window.0.underlying_surface() {
         WindowSurface::Wayland(xdg) => {
@@ -424,10 +424,7 @@ fn finish_resize_op<BackendData: Backend>(
                     data.relocate_window(window, location);
                     data.core.queue_window_session_sync(window);
                 }
-                let _ = x11.configure_with_sync(
-                    window.grow_rect_by_gtk_frame_extents(Rectangle::new(location, last_window_size)),
-                    None,
-                );
+                let _ = x11.configure_with_sync(window.x11_client_rect(Rectangle::new(location, last_window_size)), None);
             }
 
             transition_to_waiting_for_commit(window);
@@ -481,7 +478,7 @@ fn cancel_resize_op<BackendData: Backend>(
         #[cfg(feature = "xwayland")]
         WindowSurface::X11(x11) => {
             let _ = x11.configure_with_sync(
-                window.grow_rect_by_gtk_frame_extents(Rectangle::new(initial_window_location, initial_window_size)),
+                window.x11_client_rect(Rectangle::new(initial_window_location, initial_window_size)),
                 None,
             );
 
@@ -498,7 +495,7 @@ fn warp_pointer_to_edge<BackendData: Backend>(
     initial_window_location: Point<i32, Logical>,
 ) {
     if let Some(surface) = window.wl_surface() {
-        let decorations_offset = window.decorations().map(|d| d.decorations_offset()).unwrap_or_default();
+        let decorations_offset = window.decorations_offset();
         let window_location = data
             .core
             .workspace_manager
@@ -552,7 +549,7 @@ fn update_wireframe_for_resize(
     initial_window_size: Size<i32, Logical>,
     new_client_size: Size<i32, Logical>,
 ) {
-    let decorations_offset = window.decorations().map(|d| d.decorations_offset()).unwrap_or_default();
+    let decorations_offset = window.decorations_offset();
     let decorations_size = window
         .decorations()
         .map(|d| {
@@ -622,7 +619,7 @@ fn finish_wireframe_resize<BackendData: Backend>(
 
     if last_window_size != initial_window_size {
         if edges.intersects(ResizeEdge::TOP_LEFT) {
-            let decorations_offset = window.decorations().map(|d| d.decorations_offset()).unwrap_or_default();
+            let decorations_offset = window.decorations_offset();
             let mut element_loc = initial_window_location - decorations_offset;
             if edges.intersects(ResizeEdge::LEFT) {
                 element_loc.x += initial_window_size.w - last_window_size.w;
@@ -650,10 +647,7 @@ fn finish_wireframe_resize<BackendData: Backend>(
                     .active_workspace()
                     .window_location(window)
                     .unwrap_or_default();
-                let _ = x11.configure_with_sync(
-                    window.grow_rect_by_gtk_frame_extents(Rectangle::new(location, last_window_size)),
-                    None,
-                );
+                let _ = x11.configure_with_sync(window.x11_client_rect(Rectangle::new(location, last_window_size)), None);
             }
         }
     }

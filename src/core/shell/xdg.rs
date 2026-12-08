@@ -629,7 +629,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                         if !outputs.is_empty()
                             && let Some(geom) = workspace.window_geometry(&window)
                         {
-                            let decorations_offset = window.decorations().map(|d| d.decorations_offset()).unwrap_or_default();
+                            let decorations_offset = window.decorations_offset();
                             let window_geometry_loc = compositor::with_states(&root, |states| {
                                 states
                                     .cached_state
@@ -768,7 +768,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                         .and_then(|geo| geo.intersection(bbox))
                 })
                 .unwrap_or(bbox);
-                let decorations_offset = window.decorations().map(|d| d.decorations_offset()).unwrap_or_default();
+                let decorations_offset = window.decorations_offset();
 
                 let resize_result = with_states(window.wl_surface().as_deref()?, |states| {
                     let mut data = states.data_map.get::<RefCell<SurfaceData>>()?.borrow_mut();

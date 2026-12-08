@@ -455,7 +455,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
                 #[cfg(feature = "xwayland")]
                 WindowSurface::X11(surface) => {
-                    let _ = surface.configure(window.grow_rect_by_gtk_frame_extents(new_geom));
+                    let _ = surface.configure(window.x11_client_rect(new_geom));
                     self.relocate_window(window, new_geom.loc);
                 }
             }

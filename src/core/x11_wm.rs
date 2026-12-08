@@ -1311,6 +1311,11 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         }
     }
 
+    pub(in crate::core) fn update_window_frame_extents(&self, window: &WindowElement) {
+        self.core.xwayland_state.update_window_frame_extents(window);
+        self.x11_window_send_configure(window);
+    }
+
     pub(in crate::core) fn x11_window_send_configure(&self, window: &WindowElement) {
         if let Some(surface) = window.0.x11_surface()
             && !surface.is_override_redirect()
@@ -1318,7 +1323,8 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             && surface.buffered_configure().is_none()
             && let Some(location) = self.core.workspace_manager.window_location(window)
         {
-            let configure_geom = window.grow_rect_by_gtk_frame_extents(Rectangle::new(location, surface.last_configure().size));
+            let content_size = (surface.last_configure() - surface.frame_extents()).size;
+            let configure_geom = window.x11_client_rect(Rectangle::new(location, content_size));
             let _ = surface.configure(configure_geom);
         }
     }

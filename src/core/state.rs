@@ -660,7 +660,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     window_decorations.update(DecorationInput::Theme(decoration_theme.clone()));
                 }
                 #[cfg(feature = "xwayland")]
-                self.core.xwayland_state.update_window_frame_extents(window);
+                self.update_window_frame_extents(window);
             }
         }
     }
@@ -672,7 +672,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     window_decorations.update(DecorationInput::IconThemeReloaded);
                 }
                 #[cfg(feature = "xwayland")]
-                self.core.xwayland_state.update_window_frame_extents(window);
+                self.update_window_frame_extents(window);
             }
         }
     }
@@ -684,7 +684,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     window_decorations.update(DecorationInput::ThemePropertiesReloaded);
                 }
                 #[cfg(feature = "xwayland")]
-                self.core.xwayland_state.update_window_frame_extents(window);
+                self.update_window_frame_extents(window);
             }
         }
 
@@ -701,7 +701,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     window_decorations.update(DecorationInput::FontOptions(self.core.decorations_resources.font_options().clone()));
                 }
                 #[cfg(feature = "xwayland")]
-                self.core.xwayland_state.update_window_frame_extents(window);
+                self.update_window_frame_extents(window);
             }
         }
     }

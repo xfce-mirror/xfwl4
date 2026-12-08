@@ -55,7 +55,7 @@ use smithay::{
         rustix::{process, system},
         wayland_server::protocol::wl_surface::WlSurface,
     },
-    utils::{Logical, Rectangle, SERIAL_COUNTER, Size},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Size},
     wayland::{
         seat::WaylandFocus,
         selection::{
@@ -195,7 +195,7 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
             let workspace = self.core.workspace_manager.active_workspace_mut();
             if let Some(loc) = workspace.window_location(&window) {
                 let visible_rect = Rectangle::new(loc, content_size);
-                let mut buffer_rect = window.grow_rect_by_gtk_frame_extents(visible_rect);
+                let mut buffer_rect = window.x11_client_rect(visible_rect);
                 buffer_rect.size = self.x11_constrain_to_size_hints(&surface, buffer_rect.size);
                 let _ = surface.configure(Some(buffer_rect));
             }
@@ -342,14 +342,10 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
 
     fn configure_notify(&mut self, _xwm: XwmId, surface: X11Surface, geometry: Rectangle<i32, Logical>, above: Option<u32>) {
         if let Some(window) = self.core.x11_find_window_for_surface(&surface) {
-            // `geometry.loc` is the X11 rect origin.  For CSD X11 windows the Space
-            // position represents the visible-content origin (so smithay's
-            // `render_location = Space - geometry().loc` cancels the extents offset
-            // back out), so shift inward by the frame extents before relocating.
-            let mut new_loc = geometry.loc;
-            let frame_extents = surface.frame_extents();
-            new_loc.x += frame_extents.left;
-            new_loc.y += frame_extents.top;
+            // `geometry.loc` is the origin of the X11 client window, and the Space location is the
+            // frame origin for SSD windows but the visible-content origin for CSD ones, so map it
+            // back before relocating.
+            let new_loc = window.x11_space_location(geometry.loc);
             self.relocate_window(&window, new_loc);
 
             if surface.is_override_redirect() {
@@ -640,6 +636,8 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
                     } else {
                         self.disable_decorations_for_window(&window);
                     }
+                    #[cfg(feature = "xwayland")]
+                    self.x11_window_send_configure(&window);
                     self.update_window_capabilities(&window);
                 }
                 WmWindowProperty::FrameExtents => {
@@ -660,6 +658,7 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
                             self.set_window_untiled(&window, None);
                         }
                     }
+                    self.x11_window_send_configure(&window);
                 }
                 WmWindowProperty::Other(atom) => self.x11_handle_property_change(surface, atom),
                 _ => (),
@@ -844,15 +843,33 @@ impl WindowElement {
             .map(|x11_props| x11_props.0.lock().unwrap())
     }
 
-    /// Given a rect in visible-content coordinates, return the rect in X11-window coordinates
-    /// by shifting the origin outward and growing the size by the window's frame extents
-    /// (drop-shadow widths reported via `_GTK_FRAME_EXTENTS`). No-op for non-X11 windows, and for
-    /// X11 windows without any frame extents set.
-    pub(in crate::core) fn grow_rect_by_gtk_frame_extents(&self, rect: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+    /// Given a rect in Space coordinates (origin = the window's Space location, size = the visible
+    /// content size), return the rect of the X11 client window itself, which is what
+    /// `X11Surface::configure()` expects.  Server-side decorations are drawn outside the client
+    /// window, so they move the origin but leave the size alone; `_GTK_FRAME_EXTENTS` shadows are
+    /// part of the client window, so they move the origin the other way and grow the size.
+    pub(in crate::core) fn x11_client_rect(&self, rect: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
         if let Some(surface) = self.0.x11_surface() {
-            rect + surface.frame_extents()
+            let loc = rect.loc + self.decorations_offset();
+            Rectangle::new(loc, rect.size) + surface.frame_extents()
         } else {
             rect
+        }
+    }
+
+    /// Inverse of [`Self::x11_client_rect()`] for the origin: given the origin of the X11 client
+    /// window, return the corresponding Space location.
+    pub(in crate::core) fn x11_space_location(&self, loc: Point<i32, Logical>) -> Point<i32, Logical> {
+        if let Some(surface) = self.0.x11_surface() {
+            let decorations_offset = self.decorations_offset();
+            let frame_extents = surface.frame_extents();
+            (
+                loc.x - decorations_offset.x + frame_extents.left,
+                loc.y - decorations_offset.y + frame_extents.top,
+            )
+                .into()
+        } else {
+            loc
         }
     }
 }

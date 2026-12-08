@@ -762,8 +762,8 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             #[cfg(feature = "xwayland")]
             WindowSurface::X11(surface) => {
                 let _ = surface.set_maximized(false);
-                if let Some(saved_geom) = saved_geom {
-                    let _ = surface.configure(window.grow_rect_by_gtk_frame_extents(saved_geom));
+                if let Some(content_size) = content_size {
+                    let _ = surface.configure(window.x11_client_rect(content_size));
                 }
             }
         }
@@ -947,7 +947,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     #[cfg(feature = "xwayland")]
                     WindowSurface::X11(surface) => {
                         let _ = surface.set_maximized(matches!(layout, WindowLayout::Maximized(_)));
-                        let _ = surface.configure(window.grow_rect_by_gtk_frame_extents(geometry));
+                        let _ = surface.configure(window.x11_client_rect(geometry));
                     }
                 }
 
@@ -1218,7 +1218,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                         record_fullscreen(window, self.core.workspace_manager.window_geometry(window));
                         self.disable_decorations_for_window(window);
                         let _ = surface.set_fullscreen(true);
-                        let _ = surface.configure(window.grow_rect_by_gtk_frame_extents(geometry));
+                        let _ = surface.configure(window.x11_client_rect(geometry));
                         tracing::trace!("Fullscreening: {:?}", window);
                         (true, self.core.workspace_manager.set_window_fullscreen(window, &output))
                     }
@@ -1308,8 +1308,8 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
                     #[cfg(feature = "xwayland")]
                     WindowSurface::X11(surface) => {
-                        if let Some(saved_geom) = saved_geom {
-                            let _ = surface.configure(window.grow_rect_by_gtk_frame_extents(saved_geom));
+                        if let Some(content_size) = content_size {
+                            let _ = surface.configure(window.x11_client_rect(content_size));
                         } else if let Some(workspace) = self.core.workspace_manager.workspace_for_window_mut(window) {
                             let _ = surface.configure(workspace.window_bbox(window));
                         }
