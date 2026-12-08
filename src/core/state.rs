@@ -509,6 +509,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     pub fn init(&mut self) -> anyhow::Result<()> {
         self.initialize_outputs();
         self.load_decoration_theme()?;
+        self.watch_logind_unlock();
 
         // Force FreedesktopIconTheme and librsvg to do its init stuff so we don't take that hit
         // the first time we map a window with SSDs.
@@ -709,6 +710,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
     pub fn refresh_and_flush_clients(&mut self) {
         profiling::scope!("refresh_and_flush_clients");
+        self.check_session_lock_client();
         self.core.workspace_manager.refresh_spaces();
         self.core.shell_state.popup_manager_mut().cleanup();
         self.refresh_pointer_focus();
