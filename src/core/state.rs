@@ -349,7 +349,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let ext_idle_notifier_state = IdleNotifierState::new(&dh, handle.clone());
         IdleInhibitManagerState::new::<Self>(&dh);
 
-        let ext_session_lock_state = ExtSessionLockState::new::<BackendData>(&dh);
+        let ext_session_lock_state = ExtSessionLockState::new::<BackendData>(&dh, handle.clone());
 
         let foreign_toplevel_state = ForeignToplevelState::<BackendData>::new(&dh);
 
@@ -709,6 +709,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
     pub fn refresh_and_flush_clients(&mut self) {
         profiling::scope!("refresh_and_flush_clients");
+        self.check_session_lock_client();
         self.core.workspace_manager.refresh_spaces();
         self.core.shell_state.popup_manager_mut().cleanup();
         self.refresh_pointer_focus();
