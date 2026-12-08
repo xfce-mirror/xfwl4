@@ -654,16 +654,16 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             tracing::warn!("Got output_changed for unknown output {}", output.name());
         }
 
-        if self.screen_margins_rect() != pre_change_margins_rect {
-            self.reapply_anchored_layouts();
-        }
-
         if refresh_decoration_scale {
             for window in self.windows_visible_on_output(output) {
                 self.update_window_decorations_scale(&window);
                 #[cfg(feature = "xwayland")]
                 self.x11_update_window_frame_extents(&window);
             }
+        }
+
+        if self.screen_margins_rect() != pre_change_margins_rect {
+            self.reapply_anchored_layouts();
         }
 
         self.update_pointer_output();
