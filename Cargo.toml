@@ -140,8 +140,7 @@ tempfile.workspace = true
 
 [features]
 debug-rendering = ["fps_ticker", "image/png", "renderdoc"]
-default = ["egl", "winit", "x11", "udev", "xwayland", "gettext-system"]
-egl = ["smithay/use_system_lib", "smithay/backend_egl"]
+default = ["winit", "x11", "udev", "xwayland", "gettext-system"]
 test_all_features = ["default", "debug-rendering"]
 udev = [
   "input",

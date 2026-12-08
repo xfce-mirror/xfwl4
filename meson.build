@@ -127,10 +127,6 @@ if 'x11' in backends
   cargo_build_test_options += ['-F', 'x11']
 endif
 
-if get_option('egl')
-  cargo_build_test_options += ['-F', 'egl']
-endif
-
 if get_option('xwayland')
   cargo_build_test_options += ['-F', 'xwayland']
 endif
