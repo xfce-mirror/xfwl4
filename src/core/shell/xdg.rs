@@ -94,7 +94,7 @@ use crate::{
         handlers::{ToplevelChangedInput, ToplevelRestoreState, xfwl4_compositor_ui::ActionLocation},
         placement::{FillMode, StackResult},
         shell::{GrabTrigger, TileMode, WINDOW_PING_TIMEOUT, WindowCapabilities, WindowFlags, WindowState, ssd::DecorationInput},
-        state::{Xfwl4Core, Xfwl4State},
+        state::{WindowClient, Xfwl4Core, Xfwl4State},
         util::{prettify_name, shm_buffer_to_image_data},
         workspaces::WindowStackingLayer,
     },
@@ -523,6 +523,16 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
             window.handle_destroyed();
             self.remove_window(&window);
             self.core.toplevel_destroyed(&window);
+        }
+
+        if let Some(surface_client) = surface.wl_surface().client()
+            && !self
+                .xdg_shell_state()
+                .toplevel_surfaces()
+                .iter()
+                .any(|surface| surface.wl_surface().client().is_some_and(|client| client == surface_client))
+        {
+            self.core.remove_window_client(WindowClient::Wayland(surface_client.id()));
         }
     }
 
