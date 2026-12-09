@@ -18,11 +18,12 @@
 use std::collections::VecDeque;
 
 use smithay::{
-    desktop::{WindowSurface, WindowSurfaceType, find_popup_root_surface, layer_map_for_output, space::SpaceElement},
+    desktop::{PopupUngrabStrategy, WindowSurface, WindowSurfaceType, find_popup_root_surface, layer_map_for_output, space::SpaceElement},
     input::Seat,
     output::Output,
     reexports::{wayland_protocols::xdg::shell::server::xdg_toplevel, wayland_server::Resource},
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial, Size},
+    wayland::seat::WaylandFocus,
 };
 
 use crate::{
@@ -38,7 +39,7 @@ use crate::{
             remove_all_layout_states, ssd::DecorationInput, xdg::send_unfulfilled_configure,
         },
         state::Xfwl4State,
-        util::Direction,
+        util::{Direction, LayerSurfaceExt},
         workspaces::manager::WorkspaceMove,
     },
     util::OutputExt,
@@ -1186,10 +1187,66 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         self.set_window_stacking_layer(window, WindowStackingLayer::Normal);
     }
 
+    fn should_allow_fullscreen(&mut self, window: &WindowElement, output: &Output) -> bool {
+        let should_allow_for_grab_window = |grab_window: &WindowElement| {
+            if self.core.workspace_manager.outputs_for_window(grab_window).contains(output) {
+                let allow_fullscreen = grab_window.is_above_fullscreen() || grab_window.same_client_as(window);
+                let dismiss_grab = !grab_window.is_above_fullscreen();
+                (allow_fullscreen, dismiss_grab)
+            } else {
+                (true, false)
+            }
+        };
+
+        self.core.grab_state.active_popup_grab_mut().is_none_or(|grab| {
+            let (allow_fullscreen, dismiss_grab) = match &grab.keyboard_grab_start_data().focus {
+                None => (true, true),
+                Some(KeyboardFocusTarget::Window(grab_window)) => self
+                    .core
+                    .workspace_manager
+                    .find_window(|elem| elem.0 == *grab_window)
+                    .as_ref()
+                    .map(should_allow_for_grab_window)
+                    .unwrap_or((true, true)),
+                Some(KeyboardFocusTarget::LayerSurface(layer_surface)) => {
+                    if layer_map_for_output(output)
+                        .layers()
+                        .any(|a_layer_surface| a_layer_surface == layer_surface)
+                    {
+                        let allow_fullscreen = layer_surface.is_above_fullscreen()
+                            || window
+                                .0
+                                .wl_surface()
+                                .is_some_and(|surface| layer_surface.same_client_as(&surface.id()));
+                        let dismiss_grab = !layer_surface.is_above_fullscreen();
+                        (allow_fullscreen, dismiss_grab)
+                    } else {
+                        (true, false)
+                    }
+                }
+                Some(KeyboardFocusTarget::Popup(popup)) => find_popup_root_surface(popup)
+                    .ok()
+                    .and_then(|root| {
+                        self.core
+                            .workspace_manager
+                            .find_window(|elem| elem.0.wl_surface().is_some_and(|surface| surface.as_ref() == &root))
+                            .as_ref()
+                            .map(should_allow_for_grab_window)
+                    })
+                    .unwrap_or((true, true)),
+                Some(KeyboardFocusTarget::LockSurface(_)) => (true, false),
+            };
+
+            if allow_fullscreen && dismiss_grab {
+                grab.ungrab(PopupUngrabStrategy::All);
+            }
+
+            allow_fullscreen
+        })
+    }
+
     pub(in crate::core) fn set_window_fullscreen(&mut self, window: &WindowElement, output: Option<Output>) {
         if window.capabilities().contains(WindowCapabilities::FULLSCREEN) {
-            self.set_window_shaded(window, false);
-
             let current_geometry = self.core.workspace_manager.window_geometry(window).filter(|geom| !geom.is_empty());
             let record_fullscreen = || {
                 let mut props = window.props();
@@ -1209,7 +1266,11 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 .or_else(|| self.core.workspace_manager.outputs().next().cloned())
                 .and_then(|output| self.core.workspace_manager.output_geometry(&output).map(|geom| (output, geom)));
 
-            if let Some((output, output_geom)) = output_and_geometry {
+            if let Some((output, output_geom)) = output_and_geometry
+                && self.should_allow_fullscreen(window, &output)
+            {
+                self.set_window_shaded(window, false);
+
                 let (fullscreened, old_fullscreen_windows) = match window.0.underlying_surface() {
                     WindowSurface::Wayland(surface) => {
                         let (fullscreened, old_fullscreen_window) =
@@ -1274,6 +1335,9 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 }
 
                 self.core.queue_window_session_sync(window);
+            } else if let Some(surface) = window.0.toplevel() {
+                surface.with_pending_state(|state| state.states.unset(xdg_toplevel::State::Fullscreen));
+                send_unfulfilled_configure(surface);
             }
         } else if let Some(surface) = window.0.toplevel() {
             send_unfulfilled_configure(surface);

@@ -35,7 +35,7 @@ pub use moving::*;
 pub use resize::*;
 use smithay::{
     backend::input::TouchSlot,
-    desktop::{WindowSurface, space::SpaceElement},
+    desktop::{PopupGrab, WindowSurface, space::SpaceElement},
     input::{
         Seat,
         keyboard::GrabStartData as KeyboardGrabStartData,
@@ -63,17 +63,19 @@ use crate::{
 
 use self::{moving::SharedMoveState, resize::SharedResizeState};
 
-pub(in crate::core) struct GrabState {
+pub(in crate::core) struct GrabState<BackendData: Backend + 'static> {
     wireframe: Option<Wireframe>,
     active_move_grab: Option<ActiveMoveGrab>,
+    active_popup_grab: Option<PopupGrab<Xfwl4State<BackendData>>>,
     render_dirty: Rc<Cell<bool>>,
 }
 
-impl GrabState {
+impl<BackendData: Backend + 'static> GrabState<BackendData> {
     pub fn new(render_dirty: Rc<Cell<bool>>) -> Self {
         Self {
             wireframe: None,
             active_move_grab: None,
+            active_popup_grab: None,
             render_dirty,
         }
     }
@@ -103,6 +105,21 @@ impl GrabState {
 
     pub fn clear_active_move_grab(&mut self) {
         self.active_move_grab = None;
+    }
+
+    pub fn set_active_popup_grab(&mut self, grab: PopupGrab<Xfwl4State<BackendData>>) {
+        self.active_popup_grab = Some(grab);
+    }
+
+    pub fn active_popup_grab_mut(&mut self) -> Option<&mut PopupGrab<Xfwl4State<BackendData>>> {
+        if self.active_popup_grab.as_ref().is_some_and(|grab| grab.has_ended()) {
+            self.clear_active_popup_grab();
+        }
+        self.active_popup_grab.as_mut()
+    }
+
+    pub fn clear_active_popup_grab(&mut self) {
+        self.active_popup_grab = None;
     }
 }
 

@@ -213,7 +213,7 @@ pub struct Xfwl4Core<BackendData: Backend + 'static> {
     render_dirty: Rc<Cell<bool>>,
 
     pub(in crate::core) input_state: InputState,
-    pub(in crate::core) grab_state: GrabState,
+    pub(in crate::core) grab_state: GrabState<BackendData>,
     pub(in crate::core) seat: Seat<Xfwl4State<BackendData>>,
     pub(in crate::core) pointer: PointerHandle<Xfwl4State<BackendData>>,
     pub(in crate::core) cycling_state: CyclingState,
@@ -750,6 +750,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         profiling::scope!("refresh_and_flush_clients");
         self.core.workspace_manager.refresh_spaces();
         self.core.shell_state.popup_manager_mut().cleanup();
+        let _ = self.core.grab_state.active_popup_grab_mut();
         self.refresh_pointer_focus();
 
         // Must stay after everything above that can mutate a workspace, and before the loop goes

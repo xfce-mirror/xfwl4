@@ -429,6 +429,8 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
                     }
                     pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
                 }
+
+                self.core.grab_state.set_active_popup_grab(grab);
             }
         } else if let Some(root_surface) = root_surface {
             let _ = PopupManager::dismiss_popup(&root_surface, &kind);
