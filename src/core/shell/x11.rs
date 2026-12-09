@@ -181,12 +181,13 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
 
             let content_size = x11_window_content_size(&surface);
 
+            let output = self.output_for_new_window(None);
             let StackResult {
                 location,
                 allow_activate,
                 needs_attention,
-            } = self.stack_new_window(&window, surface.is_hidden(), surface.is_fullscreen());
-            self.place_window(&window, content_size, location, allow_activate, None);
+            } = self.stack_new_window(&window, surface.is_hidden(), surface.is_fullscreen(), output.as_ref());
+            self.place_window(&window, content_size, location, allow_activate, output);
 
             if needs_attention {
                 self.set_window_urgent_state(&window, true);

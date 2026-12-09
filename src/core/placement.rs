@@ -160,6 +160,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         window: &WindowElement,
         start_minimized: bool,
         start_fullscreen: bool,
+        output: Option<&Output>,
     ) -> StackResult {
         let accept_focus = window.accepts_focus();
         let user_time = self.get_user_time(window);
@@ -215,9 +216,20 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 && !self.core.take_valid_pending_activation(window)
             {
                 let current_focus_window = current_focus.wl_surface().and_then(|surface| self.window_for_surface(&surface));
+                let foreground_fullscreen = output.and_then(|output| {
+                    self.core
+                        .workspace_manager
+                        .active_workspace()
+                        .foreground_fullscreen_window_for_output(output)
+                });
 
                 #[allow(clippy::if_same_then_else)]
-                if current_focus.stacking_layer() > window.stacking_layer() {
+                if foreground_fullscreen
+                    .as_ref()
+                    .is_some_and(|fullscreen| fullscreen != window && !window.is_above_fullscreen())
+                {
+                    (false, true)
+                } else if current_focus.stacking_layer() > window.stacking_layer() {
                     (false, true)
                 } else if current_focus.stacking_layer() < window.stacking_layer() {
                     (true, false)
@@ -291,6 +303,17 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         }
     }
 
+    pub(in crate::core) fn output_for_new_window(&self, output: Option<Output>) -> Option<Output> {
+        output.or_else(|| {
+            self.core
+                .workspace_manager
+                .output_under(self.core.pointer.current_location())
+                .next()
+                .or_else(|| self.core.workspace_manager.outputs().next())
+                .cloned()
+        })
+    }
+
     pub(in crate::core) fn place_window(
         &mut self,
         window: &WindowElement,
@@ -301,15 +324,6 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     ) {
         let is_new_window = self.core.workspace_manager.workspace_for_window_mut(window).is_none();
         let pointer_location = self.core.pointer.current_location();
-
-        let output = output.or_else(|| {
-            self.core
-                .workspace_manager
-                .output_under(pointer_location)
-                .next()
-                .or_else(|| self.core.workspace_manager.outputs().next())
-                .cloned()
-        });
 
         if let Some(mut decorations) = window.decorations_mut() {
             decorations.update(DecorationInput::WindowSize(content_size));

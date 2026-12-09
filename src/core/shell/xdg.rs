@@ -953,13 +953,14 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
 
                 let pending_fullscreen_output = pending_fullscreen_output.as_ref().and_then(WeakOutput::upgrade);
+                let output = self.output_for_new_window(pending_fullscreen_output.clone());
 
                 let StackResult {
                     location,
                     allow_activate,
                     needs_attention,
-                } = self.stack_new_window(&window, pending_minimize, pending_fullscreen);
-                self.place_window(&window, size, location, allow_activate, pending_fullscreen_output.clone());
+                } = self.stack_new_window(&window, pending_minimize, pending_fullscreen, output.as_ref());
+                self.place_window(&window, size, location, allow_activate, output);
 
                 if pending_maximize {
                     self.set_window_maximized(&window, FillMode::Both, None);
@@ -1042,16 +1043,16 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             wm_properties.geometry
         };
 
-        let StackResult {
-            allow_activate,
-            needs_attention,
-            ..
-        } = self.stack_new_window(&window, is_minimized, is_fullscreened);
-
         let output = wm_properties
             .output_edid
             .as_deref()
             .and_then(|edid| self.core.outputs_config.enabled_output_for_edid_hash(edid));
+        let StackResult {
+            allow_activate,
+            needs_attention,
+            ..
+        } = self.stack_new_window(&window, is_minimized, is_fullscreened, output.as_ref());
+
         let location = output
             .as_ref()
             .and_then(|output| self.core.workspace_manager.output_geometry(output))
