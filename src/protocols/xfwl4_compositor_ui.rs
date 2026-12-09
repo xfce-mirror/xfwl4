@@ -15,22 +15,15 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::{
-    collections::HashMap,
-    os::fd::AsFd,
-    sync::{Arc, Mutex},
-};
+use std::{collections::HashMap, os::fd::AsFd};
 
 use anyhow::anyhow;
 use gtk::gdk;
 use indexmap::IndexMap;
 use smithay::{
-    reexports::{
-        rustix::process::Pid,
-        wayland_server::{
-            Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
-            backend::{ClientId, GlobalId},
-        },
+    reexports::wayland_server::{
+        Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
+        backend::{ClientId, GlobalId},
     },
     utils::{Logical, SealedFile, Size},
     wayland::{Dispatch2, GlobalDispatch2},
@@ -38,7 +31,7 @@ use smithay::{
 
 use crate::{
     protocols::{
-        GlobalData,
+        ClientFilter, GlobalData,
         xfwl4_compositor_ui::proto::{
             xfwl4_ui_dialog_v1::Xfwl4UiDialogV1,
             xfwl4_ui_manager_v1::Xfwl4UiManagerV1,
@@ -55,7 +48,6 @@ const PROTO_VERSION: u32 = proto::__interfaces::XFWL4_UI_MANAGER_V1_INTERFACE.ve
 pub struct CompositorUiState {
     dh: DisplayHandle,
     _global: GlobalId,
-    client_pid: Arc<Mutex<Option<Pid>>>,
     manager_instance: Option<Xfwl4UiManagerV1>,
     accumulated_theme_colors: HashMap<String, gtk::gdk::RGBA>,
     tabwin: Option<Tabwin>,
@@ -68,8 +60,7 @@ pub struct CompositorUiState {
 }
 
 pub struct CompositorUiManagerData {
-    dh: DisplayHandle,
-    client_pid: Arc<Mutex<Option<Pid>>>,
+    filter: ClientFilter,
 }
 
 struct Tabwin {
@@ -155,20 +146,16 @@ pub trait CompositorUiHandler: 'static {
 }
 
 impl CompositorUiState {
-    pub fn new<H>(dh: &DisplayHandle) -> Self
+    pub fn new<H, F>(dh: &DisplayHandle, filter: F) -> Self
     where
         H: CompositorUiHandler + GlobalDispatch<Xfwl4UiManagerV1, CompositorUiManagerData>,
+        F: for<'c> Fn(&'c Client) -> bool + Send + Sync + 'static,
     {
-        let client_pid = Arc::new(Mutex::new(None));
-        let data = CompositorUiManagerData {
-            dh: dh.clone(),
-            client_pid: Arc::clone(&client_pid),
-        };
+        let data = CompositorUiManagerData { filter: Box::new(filter) };
         let global = dh.create_global::<H, Xfwl4UiManagerV1, _>(PROTO_VERSION, data);
         Self {
             dh: dh.clone(),
             _global: global,
-            client_pid,
             manager_instance: None,
             accumulated_theme_colors: HashMap::new(),
             tabwin: None,
@@ -179,14 +166,9 @@ impl CompositorUiState {
         }
     }
 
-    pub fn client_pid(&self) -> Option<Pid> {
-        *self.client_pid.lock().unwrap()
-    }
-
     /// Returns true if the tabwin had been active
     #[must_use]
-    pub fn set_ui_client_pid(&mut self, client_pid: Option<Pid>) -> bool {
-        *self.client_pid.lock().unwrap() = client_pid;
+    pub fn reset(&mut self) -> bool {
         self.manager_instance = None;
         self.accumulated_theme_colors.clear();
         self.window_menu = None;
@@ -476,17 +458,7 @@ where
     }
 
     fn can_view(&self, client: &Client) -> bool {
-        if let Some(client_pid) = self.client_pid.lock().unwrap().as_ref() {
-            match client.get_credentials(&self.dh) {
-                Err(err) => {
-                    tracing::info!("Unable to authenticate possible UI thread client: {err}");
-                    false
-                }
-                Ok(creds) => creds.pid == client_pid.as_raw_pid(),
-            }
-        } else {
-            false
-        }
+        (self.filter)(client)
     }
 }
 

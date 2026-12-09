@@ -1169,7 +1169,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
     }
 
     pub(super) fn window_is_window_menu_anchor(&self, surface: &WlSurface) -> bool {
-        self.core.client_is_ui_thread(surface.client())
+        self.core.client_is_ui_process(surface.client())
             && compositor::with_states(surface, |states| {
                 states.data_map.get::<XdgToplevelSurfaceData>().map(|data| {
                     data.lock()
@@ -1200,7 +1200,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
     }
 
     fn window_is_system_dialog(&self, window: &WindowElement, surface: &WlSurface) -> bool {
-        self.core.client_is_ui_thread(surface.client())
+        self.core.client_is_ui_process(surface.client())
             && !self.window_is_tabwin(window, surface)
             && !self.window_is_window_menu_anchor(surface)
     }

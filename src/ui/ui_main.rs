@@ -15,16 +15,23 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::RefCell,
+    env,
+    os::fd::{FromRawFd, OwnedFd},
+    rc::Rc,
+};
 
+use anyhow::Context;
 use gtk::{
     cairo, pango,
     prelude::{GtkSettingsExt, IconThemeExt, WidgetExt},
 };
+use rustix::io::FdFlags;
 
 use crate::{
     ui::{
-        UiProcessState,
+        UI_PROCESS_WAYLAND_SOCKET_ENV_NAME, UiProcessState,
         compositor_ui_protocol::{self},
         gtk_settings,
         gtk_settings_sync::GtkSettingsSync,
@@ -34,6 +41,16 @@ use crate::{
 };
 
 pub fn ui_main() -> anyhow::Result<()> {
+    let ui_socket_fd = env::var(UI_PROCESS_WAYLAND_SOCKET_ENV_NAME)
+        .context("No UI process socket provided by the parent")?
+        .parse::<i32>()
+        .context("UI process Wayland socket is invalid")
+        .map(|fd| {
+            // SAFETY: we can't be certain this is safe; parent process must provide a valid FD.
+            unsafe { OwnedFd::from_raw_fd(fd) }
+        })?;
+    rustix::io::fcntl_setfd(&ui_socket_fd, FdFlags::CLOEXEC)?;
+
     gtk::gdk::set_allowed_backends("wayland");
     gtk::init()?;
 
@@ -54,8 +71,7 @@ pub fn ui_main() -> anyhow::Result<()> {
         dialog_states: Vec::new(),
     };
 
-    let display_name = gtk::gdk::Display::default().unwrap().name();
-    let state = compositor_ui_protocol::connect(&display_name, state)?;
+    let state = compositor_ui_protocol::connect(ui_socket_fd, state)?;
 
     let _settings_sync = GtkSettingsSync::new();
     let settings_notifiers = gtk_settings::init_notifiers(Rc::clone(&state));

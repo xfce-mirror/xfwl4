@@ -24,7 +24,6 @@ use std::{
     rc::Rc,
 };
 
-use anyhow::anyhow;
 use glib::clone;
 use gtk::prelude::{GtkMenuExt, GtkWindowExt, MenuShellExt, WidgetExt, WidgetExtManual};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, event_created_child, protocol::wl_registry::WlRegistry};
@@ -776,26 +775,8 @@ impl Dispatch<Xfwl4UiDialogV1, ()> for UiProcessState {
     }
 }
 
-pub fn connect(socket_name: &str, mut state: UiProcessState) -> anyhow::Result<Rc<RefCell<UiProcessState>>> {
-    // Annoying I have to duplicate this from wayland-client, as it doesn't have an API that takes
-    // a socket name/path.
-
-    let socket_name = PathBuf::from(socket_name);
-    let socket_path = if socket_name.is_absolute() {
-        Ok(socket_name)
-    } else {
-        let mut socket_path = std::env::var_os("XDG_RUNTIME_DIR")
-            .map(Into::<PathBuf>::into)
-            .ok_or_else(|| anyhow!("Can't get XDG_RUNTIME_DIR"))?;
-        if !socket_path.is_absolute() {
-            Err(anyhow!("Can't make absolute socket path"))
-        } else {
-            socket_path.push(socket_name);
-            Ok(socket_path)
-        }
-    }?;
-
-    let stream = UnixStream::connect(socket_path)?;
+pub fn connect(socket_fd: OwnedFd, mut state: UiProcessState) -> anyhow::Result<Rc<RefCell<UiProcessState>>> {
+    let stream = UnixStream::from(socket_fd);
     let conn = Connection::from_socket(stream)?;
     let display = conn.display();
     let mut event_queue = conn.new_event_queue();

@@ -43,7 +43,8 @@
 use std::{
     cell::Cell,
     collections::{HashMap, HashSet},
-    ffi::OsString,
+    ffi::{OsStr, OsString},
+    os::{fd::AsRawFd, unix::net::UnixStream},
     process::{Child, Command},
     rc::Rc,
     sync::Arc,
@@ -52,7 +53,7 @@ use std::{
 use anyhow::anyhow;
 use calloop::EventSource;
 use pango::prelude::FontMapExt;
-use rustix::process::Signal;
+use rustix::{io::FdFlags, process::Signal};
 use smithay::{
     backend::{input::InputTime, renderer::Texture},
     input::{Seat, SeatState, keyboard::XkbConfig, pointer::PointerHandle},
@@ -135,6 +136,7 @@ use crate::{
         xfce_output::XfceOutputState,
         xfwl4_compositor_ui::{CompositorUiHandler, CompositorUiState},
     },
+    ui::UI_PROCESS_WAYLAND_SOCKET_ENV_NAME,
     util::{icon::FALLBACK_ICON_NAME, icon_theme::IconTheme},
 };
 
@@ -146,14 +148,16 @@ pub enum WindowClient {
 
 #[derive(Debug)]
 pub(crate) struct ClientState {
+    is_ui: bool,
     pub compositor_state: CompositorClientState,
     pub security_context: Option<SecurityContext>,
     disconnect_tx: Sender<ClientId>,
 }
 
 impl ClientState {
-    pub fn new(client_disconnect_tx: Sender<ClientId>) -> Self {
+    pub fn new(is_ui: bool, client_disconnect_tx: Sender<ClientId>) -> Self {
         Self {
+            is_ui,
             compositor_state: CompositorClientState::default(),
             security_context: None,
             disconnect_tx: client_disconnect_tx,
@@ -162,6 +166,7 @@ impl ClientState {
 
     pub fn with_security_context(client_disconnect_tx: Sender<ClientId>, security_context: SecurityContext) -> Self {
         Self {
+            is_ui: false,
             compositor_state: CompositorClientState::default(),
             security_context: Some(security_context),
             disconnect_tx: client_disconnect_tx,
@@ -244,11 +249,10 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             let socket_name = source.socket_name().to_string_lossy().into_owned();
             handle
                 .insert_source(source, |client_stream, _, state| {
-                    if let Err(err) = state
-                        .core
-                        .display_handle
-                        .insert_client(client_stream, Arc::new(ClientState::new(state.core.client_disconnect_tx.clone())))
-                    {
+                    if let Err(err) = state.core.display_handle.insert_client(
+                        client_stream,
+                        Arc::new(ClientState::new(false, state.core.client_disconnect_tx.clone())),
+                    ) {
                         warn!("Failed to get credentials for new client: {err}");
                     }
                 })
@@ -401,7 +405,8 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
         let session_state = SessionState::new::<BackendData>(&dh, handle.clone()).expect("failed to initialize session state");
 
-        let compositor_ui_state = CompositorUiState::new::<Self>(&dh);
+        let client_is_ui = |client: &Client| client.get_data::<ClientState>().is_some_and(|state| state.is_ui);
+        let compositor_ui_state = CompositorUiState::new::<Self, _>(&dh, client_is_ui);
 
         let (client_disconnect_tx, client_disconnect_rx) = channel::channel::<ClientId>();
         handle
@@ -554,14 +559,48 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     }
 
     pub fn start_ui(&mut self) -> anyhow::Result<()> {
-        let child = crate::ui::start(self.core.subprocess_environment.iter())?;
-        let _ = self.core.compositor_ui_state.set_ui_client_pid(Some(Pid::from_child(&child)));
+        let gtk_wayland_socket = UnixStream::pair()?;
+        rustix::io::fcntl_setfd(&gtk_wayland_socket.0, FdFlags::CLOEXEC)?;
+        rustix::io::fcntl_setfd(&gtk_wayland_socket.1, FdFlags::empty())?;
+
+        let ui_wayland_socket = UnixStream::pair()?;
+        rustix::io::fcntl_setfd(&ui_wayland_socket.0, FdFlags::CLOEXEC)?;
+        rustix::io::fcntl_setfd(&ui_wayland_socket.1, FdFlags::empty())?;
+
+        self.core.display_handle.insert_client(
+            gtk_wayland_socket.0,
+            Arc::new(ClientState::new(true, self.core.client_disconnect_tx.clone())),
+        )?;
+        self.core.display_handle.insert_client(
+            ui_wayland_socket.0,
+            Arc::new(ClientState::new(true, self.core.client_disconnect_tx.clone())),
+        )?;
+
+        let socket_env = [
+            (
+                OsStr::new("WAYLAND_SOCKET").to_os_string(),
+                OsStr::new(&gtk_wayland_socket.1.as_raw_fd().to_string()).to_os_string(),
+            ),
+            (
+                OsStr::new(UI_PROCESS_WAYLAND_SOCKET_ENV_NAME).to_os_string(),
+                OsStr::new(&ui_wayland_socket.1.as_raw_fd().to_string()).to_os_string(),
+            ),
+        ];
+
+        let child_env = self
+            .core
+            .subprocess_environment
+            .iter()
+            .chain(socket_env.iter().map(|(name, value)| (name, value)));
+
+        let child = crate::ui::start(child_env)?;
+        let _ = self.core.compositor_ui_state.reset();
 
         let source = CalloopChildSource::new(child)?;
         self.core
             .loop_handle
             .insert_source(source, |status, _, state| {
-                if state.core.compositor_ui_state.set_ui_client_pid(None) {
+                if state.core.compositor_ui_state.reset() {
                     state.tabwin_destroyed();
                 }
                 state.core.window_menu_state.reset();
@@ -790,15 +829,8 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         self.clients_with_windows.remove(&window_client);
     }
 
-    pub(in crate::core) fn client_is_ui_thread(&self, client: Option<Client>) -> bool {
-        client
-            .and_then(|client| client.get_credentials(&self.display_handle).ok())
-            .is_some_and(|creds| {
-                self.compositor_ui_state
-                    .client_pid()
-                    .as_ref()
-                    .is_some_and(|pid| pid.as_raw_pid() == creds.pid)
-            })
+    pub(in crate::core) fn client_is_ui_process(&self, client: Option<Client>) -> bool {
+        client.is_some_and(|client| client.get_data::<ClientState>().is_some_and(|state| state.is_ui))
     }
 
     pub(in crate::core) fn is_laptop_lid_open(&self) -> bool {

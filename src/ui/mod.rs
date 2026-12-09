@@ -50,6 +50,8 @@ pub mod window_menu;
 
 pub use ui_main::ui_main;
 
+pub const UI_PROCESS_WAYLAND_SOCKET_ENV_NAME: &str = "XFWL4_UI_PROCESS_SOCKET";
+
 #[derive(Debug, Default)]
 struct UiProcessState {
     source: Option<WaylandClientSource>,

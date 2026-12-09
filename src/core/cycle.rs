@@ -175,7 +175,7 @@ impl CyclingState {
 
 impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     pub(in crate::core) fn window_is_tabwin(&self, window: &WindowElement, surface: &WlSurface) -> bool {
-        self.core.client_is_ui_thread(surface.client())
+        self.core.client_is_ui_process(surface.client())
             && window
                 .0
                 .toplevel()
