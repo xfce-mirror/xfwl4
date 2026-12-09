@@ -20,9 +20,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::Context;
 use calloop::{LoopHandle, channel, futures::executor};
-use gio::{BusType, DBusProxyFlags, prelude::DBusProxyExt};
+use gio::{BusType, DBusProxyFlags};
 use smithay::{
     output::{Output, WeakOutput},
     reexports::wayland_server::{DisplayHandle, Resource, backend::ClientId, protocol::wl_output::WlOutput},
@@ -187,6 +186,7 @@ impl ExtSessionLockState {
     async fn connect_logind() -> anyhow::Result<(SessionProxy, channel::Channel<Instant>)> {
         const LOGIND_DBUS_NAME: &str = "org.freedesktop.login1";
         const LOGIND_MANAGER_PATH: &str = "/org/freedesktop/login1";
+
         let bus = gio::bus_get_future(BusType::System).await?;
         let manager = ManagerProxy::new_future(
             &bus,
@@ -196,15 +196,7 @@ impl ExtSessionLockState {
             Some(Duration::from_millis(250)),
         )
         .await?;
-        let owner = manager.name_owner().context("No logind service owner")?;
-        let manager = ManagerProxy::new_future(
-            &bus,
-            DBusProxyFlags::DO_NOT_AUTO_START | DBusProxyFlags::DO_NOT_LOAD_PROPERTIES | DBusProxyFlags::DO_NOT_CONNECT_SIGNALS,
-            Some(&owner),
-            LOGIND_MANAGER_PATH,
-            Some(Duration::from_millis(250)),
-        )
-        .await?;
+
         let path = manager.get_session_by_pid_future(std::process::id()).await?;
         let session = SessionProxy::new_future(
             &bus,
@@ -214,12 +206,10 @@ impl ExtSessionLockState {
             Some(Duration::from_millis(250)),
         )
         .await?;
+
         let (tx, rx) = channel::channel();
-        session.connect_unlock(move |session| {
-            // A replacement logind owner must not inherit the previous owner's session path.
-            if session.name_owner().as_ref() == Some(&owner) {
-                let _ = tx.send(Instant::now());
-            }
+        session.connect_unlock(move |_| {
+            let _ = tx.send(Instant::now());
         });
         Ok((session, rx))
     }
