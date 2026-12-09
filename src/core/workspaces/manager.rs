@@ -92,6 +92,14 @@ pub enum WindowOutputChangeEvent {
     Removed { window: WindowElement, outputs: Vec<Output> },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WorkspaceMove {
+    Index(u32),
+    Next { wrap: bool },
+    Previous { wrap: bool },
+    Direction { direction: Direction, wrap: bool },
+}
+
 pub struct WorkspaceManager<BackendData: Backend + 'static> {
     xfwm4_channel: xfconf::Channel,
     xfwl4_channel: xfconf::Channel,
@@ -844,11 +852,17 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
                     let workspace = self.workspaces.get_mut(old_index as usize).unwrap();
                     let location = workspace.window_location(window).unwrap_or_default();
                     let parent = window.parent();
+                    let fullscreen_outputs = workspace.fullscreen_outputs_for_window(window);
                     workspace.unmap_window(window);
 
                     let workspace = self.workspaces.get_mut(new_index as usize).unwrap();
                     // TODO: need to make sure parents are mapped before children
                     workspace.map_window(window.clone(), location, true, parent.as_ref());
+                    if window.fullscreened() {
+                        for output in fullscreen_outputs {
+                            workspace.set_window_fullscreen(window, &output);
+                        }
+                    }
 
                     props.workspace_loc = WorkspaceLocation::Single(new_index);
                 }
@@ -862,56 +876,32 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
         }
     }
 
-    pub(super) fn move_window_by_direction(&mut self, window: &WindowElement, direction: Direction, wrap: bool) -> Option<u32> {
-        let geometry = self.geometry;
-        let count = self.workspaces.len() as u32;
-
-        if let Some((old_index, workspace)) = self.workspace_for_window_with_index(window)
-            && let Some(new_pos) = self.position_for_direction(workspace, direction, wrap)
-            && let Some(new_index) = workspace_index_for_position(new_pos.x, new_pos.y, geometry, count)
-        {
-            self.move_window_by_index(window, old_index, new_index).then_some(new_index)
-        } else {
-            None
-        }
-    }
-
-    pub(super) fn move_window_to(&mut self, window: &WindowElement, new_index: u32) -> bool {
-        if let Some((old_index, _)) = self.workspace_for_window_with_index(window) {
-            self.move_window_by_index(window, old_index, new_index)
-        } else {
-            false
-        }
-    }
-
-    pub(super) fn move_window_next(&mut self, window: &WindowElement, wrap: bool) -> Option<u32> {
-        if let Some((old_index, _)) = self.workspace_for_window_with_index(window) {
-            let n = self.workspaces.len() as u32;
-            let new_index = if old_index + 1 < n {
-                Some(old_index + 1)
-            } else if wrap {
-                Some(0)
-            } else {
-                None
-            };
-            new_index.and_then(|new_index| self.move_window_by_index(window, old_index, new_index).then_some(new_index))
-        } else {
-            None
-        }
-    }
-
-    pub(super) fn move_window_previous(&mut self, window: &WindowElement, wrap: bool) -> Option<u32> {
-        if let Some((old_index, _)) = self.workspace_for_window_with_index(window) {
-            let new_index = if old_index > 0 {
-                Some(old_index - 1)
-            } else if wrap {
-                Some(self.workspaces.len() as u32 - 1)
-            } else {
-                None
-            };
-            new_index.and_then(|new_index| self.move_window_by_index(window, old_index, new_index).then_some(new_index))
-        } else {
-            None
+    pub(super) fn destination_index_for_window_move(&self, window: &WindowElement, target: WorkspaceMove) -> Option<u32> {
+        match target {
+            WorkspaceMove::Index(index) => ((index as usize) < self.workspaces.len()).then_some(index),
+            WorkspaceMove::Next { wrap } => self.workspace_for_window_with_index(window).and_then(|(old_index, _)| {
+                let count = self.workspaces.len() as u32;
+                if old_index + 1 < count {
+                    Some(old_index + 1)
+                } else if wrap {
+                    Some(0)
+                } else {
+                    None
+                }
+            }),
+            WorkspaceMove::Previous { wrap } => self.workspace_for_window_with_index(window).and_then(|(old_index, _)| {
+                if old_index > 0 {
+                    Some(old_index - 1)
+                } else if wrap {
+                    Some(self.workspaces.len() as u32 - 1)
+                } else {
+                    None
+                }
+            }),
+            WorkspaceMove::Direction { direction, wrap } => self.workspace_for_window_with_index(window).and_then(|(_, workspace)| {
+                self.position_for_direction(workspace, direction, wrap)
+                    .and_then(|new_pos| workspace_index_for_position(new_pos.x, new_pos.y, self.geometry, self.workspaces.len() as u32))
+            }),
         }
     }
 
@@ -1083,6 +1073,8 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
                         workspace.minimized_window_location(window)
                     }
                 {
+                    let fullscreen_outputs = workspace.fullscreen_outputs_for_window(window);
+
                     for (i, workspace) in self.workspaces_mut().iter_mut().enumerate() {
                         if ws_num as usize != i {
                             if !is_minimized {
@@ -1092,6 +1084,10 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
                             } else {
                                 let bbox = workspace.minimized_window_bbox(window).unwrap_or_default();
                                 workspace.add_minimized_window(window.clone(), location, bbox);
+                            }
+
+                            for output in &fullscreen_outputs {
+                                workspace.set_window_fullscreen(window, output);
                             }
                         }
                     }

@@ -39,6 +39,7 @@ use crate::{
         },
         state::Xfwl4State,
         util::Direction,
+        workspaces::manager::WorkspaceMove,
     },
     util::OutputExt,
 };
@@ -441,9 +442,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             let window_workspace_index = if active_workspace_index != window_workspace_index {
                 match action {
                     ActivateAction::Bring => {
-                        self.core
-                            .workspace_manager
-                            .move_window_by_index(window, window_workspace_index, active_workspace_index);
+                        self.move_window_to_workspace(window, WorkspaceMove::Index(active_workspace_index));
                         active_workspace_index
                     }
                     ActivateAction::Switch => {
@@ -1054,6 +1053,10 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 (WorkspaceLocation::Single(idx), Some(id))
             };
 
+            if is_sticky {
+                let workspace_count = self.core.workspace_manager.workspaces().len() as u32;
+                self.unfullscreen_conflicting_windows(window, 0..workspace_count);
+            }
             self.core.workspace_manager.set_window_workspace_num(window, new_ws_loc);
             self.core.set_pointer_focus_dirty();
 
@@ -1544,36 +1547,69 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         }
     }
 
-    pub(in crate::core) fn move_window_to_workspace_in_direction(&mut self, window: &WindowElement, direction: Direction) -> Option<u32> {
-        let new_ws_num = self
+    fn move_window_to_workspace(&mut self, window: &WindowElement, target: WorkspaceMove) -> Option<u32> {
+        let old_index = self
             .core
             .workspace_manager
-            .move_window_by_direction(window, direction, self.core.config.wrap_layout());
-        self.notify_workspace_changed(window, new_ws_num);
+            .workspace_for_window_with_index(window)
+            .map(|(index, _)| index);
+        let new_index = self.core.workspace_manager.destination_index_for_window_move(window, target);
 
-        #[cfg(feature = "xwayland")]
-        if new_ws_num.is_some() {
-            self.core.xwayland_state.update_window_workspace_location(window);
-            self.x11_update_window_stacking_order();
-        }
-
-        new_ws_num
-    }
-
-    pub(in crate::core) fn move_window_to_workspace_index(&mut self, window: &WindowElement, new_index: u32) -> bool {
-        let updated = self.core.workspace_manager.move_window_to(window, new_index);
-
-        if updated {
-            self.notify_workspace_changed(window, Some(new_index));
+        if let (Some(old_index), Some(new_index)) = (old_index, new_index)
+            && old_index != new_index
+        {
+            self.unfullscreen_conflicting_windows(window, [new_index]);
+            let new_ws_num = self
+                .core
+                .workspace_manager
+                .move_window_by_index(window, old_index, new_index)
+                .then_some(new_index);
+            self.notify_workspace_changed(window, new_ws_num);
 
             #[cfg(feature = "xwayland")]
-            {
+            if new_ws_num.is_some() {
                 self.core.xwayland_state.update_window_workspace_location(window);
                 self.x11_update_window_stacking_order();
             }
-        }
 
-        updated
+            new_ws_num
+        } else {
+            None
+        }
+    }
+
+    fn unfullscreen_conflicting_windows(&mut self, window: &WindowElement, workspace_indices: impl IntoIterator<Item = u32>) {
+        if window.fullscreened() {
+            let fullscreen_outputs = self.core.workspace_manager.fullscreen_outputs_for_window(window);
+            let conflicting = workspace_indices
+                .into_iter()
+                .filter_map(|index| self.core.workspace_manager.workspaces().get(index as usize))
+                .flat_map(|workspace| {
+                    fullscreen_outputs
+                        .iter()
+                        .filter_map(|output| workspace.fullscreen_window_for_output(output))
+                })
+                .filter(|existing| existing != window)
+                .collect::<Vec<_>>();
+
+            for existing in conflicting {
+                self.set_window_unfullscreen(&existing);
+            }
+        }
+    }
+
+    pub(in crate::core) fn move_window_to_workspace_in_direction(&mut self, window: &WindowElement, direction: Direction) -> Option<u32> {
+        self.move_window_to_workspace(
+            window,
+            WorkspaceMove::Direction {
+                direction,
+                wrap: self.core.config.wrap_layout(),
+            },
+        )
+    }
+
+    pub(in crate::core) fn move_window_to_workspace_index(&mut self, window: &WindowElement, new_index: u32) -> bool {
+        self.move_window_to_workspace(window, WorkspaceMove::Index(new_index)).is_some()
     }
 
     pub(in crate::core) fn move_window_to_workspace_old_new_index(
@@ -1582,48 +1618,25 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         old_index: u32,
         new_index: u32,
     ) -> bool {
-        let updated = self.core.workspace_manager.move_window_by_index(window, old_index, new_index);
-
-        if updated {
-            self.notify_workspace_changed(window, Some(new_index));
-
-            #[cfg(feature = "xwayland")]
-            {
-                self.core.xwayland_state.update_window_workspace_location(window);
-                self.x11_update_window_stacking_order();
-            }
-        }
-
-        updated
+        old_index != new_index && self.move_window_to_workspace(window, WorkspaceMove::Index(new_index)).is_some()
     }
 
     pub(in crate::core) fn move_window_to_previous_workspace(&mut self, window: &WindowElement) -> Option<u32> {
-        let new_ws_num = self
-            .core
-            .workspace_manager
-            .move_window_previous(window, self.core.config.wrap_layout());
-        self.notify_workspace_changed(window, new_ws_num);
-
-        #[cfg(feature = "xwayland")]
-        if new_ws_num.is_some() {
-            self.core.xwayland_state.update_window_workspace_location(window);
-            self.x11_update_window_stacking_order();
-        }
-
-        new_ws_num
+        self.move_window_to_workspace(
+            window,
+            WorkspaceMove::Previous {
+                wrap: self.core.config.wrap_layout(),
+            },
+        )
     }
 
     pub(in crate::core) fn move_window_to_next_workspace(&mut self, window: &WindowElement) -> Option<u32> {
-        let new_ws_num = self.core.workspace_manager.move_window_next(window, self.core.config.wrap_layout());
-        self.notify_workspace_changed(window, new_ws_num);
-
-        #[cfg(feature = "xwayland")]
-        if new_ws_num.is_some() {
-            self.core.xwayland_state.update_window_workspace_location(window);
-            self.x11_update_window_stacking_order();
-        }
-
-        new_ws_num
+        self.move_window_to_workspace(
+            window,
+            WorkspaceMove::Next {
+                wrap: self.core.config.wrap_layout(),
+            },
+        )
     }
 
     pub(in crate::core) fn move_window_to_output(&mut self, window: &WindowElement, new_output: Output) {
