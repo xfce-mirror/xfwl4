@@ -16,10 +16,13 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::{
+    cell::Cell,
     collections::HashMap,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
+use anyhow::anyhow;
 use calloop::{LoopHandle, channel, futures::executor};
 use gio::{BusType, DBusProxyFlags};
 use smithay::{
@@ -76,16 +79,18 @@ pub struct ExtSessionLockState {
 }
 
 impl ExtSessionLockState {
-    pub fn new<BackendData: Backend + 'static>(dh: &DisplayHandle, handle: LoopHandle<'static, Xfwl4State<BackendData>>) -> Self {
-        if let Err(err) = Self::watch_logind_unlock(handle) {
-            tracing::debug!(%err, "Logind lock recovery unavailable");
-        }
-        Self {
+    pub fn new<BackendData: Backend + 'static>(
+        dh: &DisplayHandle,
+        handle: LoopHandle<'static, Xfwl4State<BackendData>>,
+    ) -> anyhow::Result<Self> {
+        Self::watch_logind_unlock(handle)?;
+
+        Ok(Self {
             manager_state: SessionLockManagerState::new::<Xfwl4State<BackendData>, _>(dh, |client| !client.has_security_context()),
             state: LockState::default(),
             lock_surfaces: HashMap::new(),
             logind_session: None,
-        }
+        })
     }
 
     pub fn is_lock_pending(&self) -> bool {
@@ -160,26 +165,39 @@ impl ExtSessionLockState {
 
     fn watch_logind_unlock<BackendData: Backend + 'static>(handle: LoopHandle<'static, Xfwl4State<BackendData>>) -> anyhow::Result<()> {
         let (executor, scheduler) = executor()?;
+
+        let holder = Rc::new(Cell::new(None));
         let token = handle
-            .insert_source(
-                executor,
-                |result: anyhow::Result<(SessionProxy, channel::Channel<Instant>)>, _, state| match result {
-                    Ok((session, rx)) => match state.core.loop_handle.insert_source(rx, |event, _, state| {
-                        if let channel::Event::Msg(received_at) = event {
-                            state.recover_orphaned_lock(received_at);
+            .insert_source(executor, {
+                let holder = Rc::clone(&holder);
+                move |result: anyhow::Result<(SessionProxy, channel::Channel<Instant>)>, _, state| {
+                    if let Some(token) = holder.take() {
+                        state.core.loop_handle.remove(token);
+
+                        match result {
+                            Ok((session, rx)) => {
+                                if state
+                                    .core
+                                    .loop_handle
+                                    .insert_source(rx, |event, _, state| {
+                                        if let channel::Event::Msg(received_at) = event {
+                                            state.recover_orphaned_lock(received_at);
+                                        }
+                                    })
+                                    .is_ok()
+                                {
+                                    state.core.protocol_delegates.ext_session_lock_state.logind_session = Some(session);
+                                }
+                            }
+                            Err(err) => tracing::debug!(%err, "Logind lock recovery unavailable"),
                         }
-                    }) {
-                        Ok(_) => state.core.protocol_delegates.ext_session_lock_state.logind_session = Some(session),
-                        Err(err) => tracing::debug!(%err, "Unable to register logind unlock receiver"),
-                    },
-                    Err(err) => tracing::debug!(%err, "Logind lock recovery unavailable"),
-                },
-            )
-            .map_err(|err| anyhow::anyhow!("Unable to register logind executor: {err}"))?;
-        if scheduler.schedule(Self::connect_logind()).is_err() {
-            handle.remove(token);
-            anyhow::bail!("Unable to schedule logind connection");
-        }
+                    }
+                }
+            })
+            .map_err(|err| anyhow!("Unable to register logind executor: {err}"))?;
+        holder.replace(Some(token));
+
+        scheduler.schedule(Self::connect_logind())?;
         Ok(())
     }
 
