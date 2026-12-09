@@ -55,8 +55,8 @@ use gio_unix::DesktopAppInfo;
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     desktop::{
-        PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType, find_popup_root_surface,
-        get_popup_toplevel_coords, layer_map_for_output, space::SpaceElement, utils::bbox_from_surface_tree,
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Window, WindowSurfaceType,
+        find_popup_root_surface, get_popup_toplevel_coords, layer_map_for_output, space::SpaceElement, utils::bbox_from_surface_tree,
     },
     input::{
         Seat,
@@ -93,7 +93,7 @@ use crate::{
         placement::{FillMode, StackResult},
         shell::{GrabTrigger, TileMode, WINDOW_PING_TIMEOUT, WindowCapabilities, WindowFlags, WindowState, ssd::DecorationInput},
         state::{WindowClient, Xfwl4Core, Xfwl4State},
-        util::{prettify_name, shm_buffer_to_image_data},
+        util::{LayerSurfaceExt, prettify_name, shm_buffer_to_image_data},
         workspaces::WindowStackingLayer,
     },
     protocols::{
@@ -362,25 +362,44 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
 
     fn grab(&mut self, surface: PopupSurface, seat: wl_seat::WlSeat, serial: Serial) {
         let kind = PopupKind::Xdg(surface);
+        let root_surface = find_popup_root_surface(&kind).ok();
+
         if let Some(seat) = Seat::from_resource(&seat)
-            && let Some(root) = find_popup_root_surface(&kind).ok().and_then(|root| {
+            && let Some(root) = root_surface.as_ref().and_then(|root| {
                 if let Some(window_menu_anchor) = self.core.window_menu_state.window_menu_anchor()
-                    && window_menu_anchor.wl_surface().is_some_and(|surf| surf.as_ref() == &root)
+                    && window_menu_anchor.wl_surface().is_some_and(|surf| surf.as_ref() == root)
                 {
                     Some(KeyboardFocusTarget::from(window_menu_anchor.clone()))
                 } else {
                     let workspace = self.core.workspace_manager.active_workspace();
 
-                    workspace.window_for_surface(&root).map(KeyboardFocusTarget::from).or_else(|| {
-                        self.core
-                            .workspace_manager
-                            .outputs()
-                            .find_map(|o| {
-                                let map = layer_map_for_output(o);
-                                map.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL).cloned()
+                    workspace
+                        .window_for_surface(root)
+                        .map(|window| {
+                            let outputs = workspace.outputs_for_window(&window);
+                            let above_fullscreen = window.is_above_fullscreen();
+                            (KeyboardFocusTarget::from(window), outputs, above_fullscreen)
+                        })
+                        .or_else(|| {
+                            self.core.workspace_manager.outputs().find_map(|o| {
+                                let layer_map = layer_map_for_output(o);
+                                layer_map
+                                    .layer_for_surface(root, WindowSurfaceType::TOPLEVEL)
+                                    .cloned()
+                                    .map(|surface| {
+                                        let above_fullscreen = surface.is_above_fullscreen();
+                                        (KeyboardFocusTarget::from(surface), vec![o.clone()], above_fullscreen)
+                                    })
                             })
-                            .map(KeyboardFocusTarget::LayerSurface)
-                    })
+                        })
+                        .and_then(|(target, outputs, target_is_above_fullscreen)| {
+                            let allow_grab = target_is_above_fullscreen
+                                || outputs.iter().all(|output| {
+                                    let fullscreen_window = workspace.foreground_fullscreen_window_for_output(output);
+                                    fullscreen_window.is_none_or(|fs| matches!(&target, KeyboardFocusTarget::Window(w) if fs.0 == *w))
+                                });
+                            allow_grab.then_some(target)
+                        })
                 }
             })
         {
@@ -411,6 +430,8 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
                     pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
                 }
             }
+        } else if let Some(root_surface) = root_surface {
+            let _ = PopupManager::dismiss_popup(&root_surface, &kind);
         }
     }
 
