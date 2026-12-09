@@ -353,7 +353,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let ext_idle_notifier_state = IdleNotifierState::new(&dh, handle.clone());
         IdleInhibitManagerState::new::<Self>(&dh);
 
-        let ext_session_lock_state = ExtSessionLockState::new::<BackendData>(&dh);
+        let ext_session_lock_state = ExtSessionLockState::new::<BackendData>(&dh, handle.clone());
 
         let foreign_toplevel_state = ForeignToplevelState::<BackendData>::new(&dh);
 
