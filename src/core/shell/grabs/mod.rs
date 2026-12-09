@@ -118,6 +118,13 @@ impl<BackendData: Backend + 'static> GrabState<BackendData> {
         self.active_popup_grab.as_mut()
     }
 
+    pub fn active_popup_grab_root(&self) -> Option<&KeyboardFocusTarget> {
+        self.active_popup_grab
+            .as_ref()
+            .filter(|grab| !grab.has_ended())
+            .and_then(|grab| grab.keyboard_grab_start_data().focus.as_ref())
+    }
+
     pub fn clear_active_popup_grab(&mut self) {
         self.active_popup_grab = None;
     }

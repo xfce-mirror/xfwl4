@@ -420,6 +420,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         if let Some(output_geo) = self.workspace_manager.output_geometry(output) {
             let workspace = self.workspace_manager.active_workspace();
             let layer_map = layer_map_for_output(output);
+            let grabbed_popup_root = self.grab_state.active_popup_grab_root().cloned();
 
             let mut render_context = RenderContext {
                 workspace,
@@ -435,7 +436,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
                 cycle_wireframe: self.grab_state.wireframe_mut(),
                 render_elements: Vec::new(),
             };
-            render_context.walk_scene(workspace, &layer_map, output);
+            render_context.walk_scene(workspace, &layer_map, output, grabbed_popup_root.as_ref());
             render_context.render_elements
         } else {
             Vec::new()

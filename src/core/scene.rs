@@ -18,12 +18,13 @@
 use std::ops::ControlFlow;
 
 use smithay::{
-    desktop::{LayerMap, LayerSurface},
+    desktop::{LayerMap, LayerSurface, find_popup_root_surface},
     output::Output,
-    wayland::shell::wlr_layer::Layer,
+    wayland::{seat::WaylandFocus, shell::wlr_layer::Layer},
 };
 
 use crate::core::{
+    focus::KeyboardFocusTarget,
     shell::WindowElement,
     util::LayerSurfaceExt,
     workspaces::{WindowStackingLayer, Workspace},
@@ -32,8 +33,14 @@ use crate::core::{
 pub trait SceneVisitor {
     type Break;
 
-    fn walk_scene(&mut self, workspace: &Workspace, layer_map: &LayerMap, output: &Output) -> Option<Self::Break> {
-        walk_scene(workspace, layer_map, output, self)
+    fn walk_scene(
+        &mut self,
+        workspace: &Workspace,
+        layer_map: &LayerMap,
+        output: &Output,
+        grabbed_popup_root: Option<&KeyboardFocusTarget>,
+    ) -> Option<Self::Break> {
+        walk_scene(workspace, layer_map, output, grabbed_popup_root, self)
     }
 
     fn visit_window_popups(&mut self, window: &WindowElement) -> ControlFlow<Self::Break>;
@@ -82,7 +89,7 @@ where
 
 fn list_visible_layer_surfaces<'a, F>(
     layer_map: &'a LayerMap,
-    layer: Layer,
+    layer: Option<Layer>,
     layer_surface_is_visible: &'a F,
 ) -> impl Iterator<Item = &'a LayerSurface>
 where
@@ -91,10 +98,16 @@ where
     layer_map
         .layers()
         .rev()
-        .filter(move |surface| layer == surface.layer() && layer_surface_is_visible(surface))
+        .filter(move |surface| layer.is_none_or(|layer| layer == surface.layer()) && layer_surface_is_visible(surface))
 }
 
-fn walk_scene<V>(workspace: &Workspace, layer_map: &LayerMap, output: &Output, visitor: &mut V) -> Option<V::Break>
+fn walk_scene<V>(
+    workspace: &Workspace,
+    layer_map: &LayerMap,
+    output: &Output,
+    grabbed_popup_root: Option<&KeyboardFocusTarget>,
+    visitor: &mut V,
+) -> Option<V::Break>
 where
     V: SceneVisitor + ?Sized,
 {
@@ -102,12 +115,42 @@ where
     let window_is_visible =
         |window: &WindowElement| fullscreen_window.as_ref().is_none_or(|fs| fs == window) || window.is_above_fullscreen();
     let layer_surface_is_visible = |surface: &LayerSurface| fullscreen_window.is_none() || surface.is_above_fullscreen();
+    let window_is_grabbed_popup_root = |window: &WindowElement| match &grabbed_popup_root {
+        Some(KeyboardFocusTarget::Window(grab_window)) => window.0 == *grab_window,
+        Some(KeyboardFocusTarget::Popup(popup)) => find_popup_root_surface(popup)
+            .ok()
+            .is_some_and(|root| window.0.wl_surface().is_some_and(|surface| *surface.as_ref() == root)),
+        _ => false,
+    };
+    let layer_surface_is_grabbed_popup_root = |layer_surface: &LayerSurface| {
+        if let Some(KeyboardFocusTarget::LayerSurface(grabbed_layer_surface)) = &grabbed_popup_root {
+            layer_surface == grabbed_layer_surface
+        } else {
+            false
+        }
+    };
+
+    let grabbed_popup_item = grabbed_popup_root.as_ref().and_then(|root| match root {
+        KeyboardFocusTarget::Window(grab_window) => list_visible_windows(workspace, WindowStackingLayers::Exclude(&[]), &window_is_visible)
+            .find(|window| window.0 == *grab_window)
+            .map(SceneItem::WindowPopups),
+        KeyboardFocusTarget::Popup(popup) => find_popup_root_surface(popup).ok().and_then(|root| {
+            list_visible_windows(workspace, WindowStackingLayers::Exclude(&[]), &window_is_visible)
+                .find(|window| window.0.wl_surface().is_some_and(|surface| *surface.as_ref() == root))
+                .map(SceneItem::WindowPopups)
+        }),
+        KeyboardFocusTarget::LayerSurface(grab_layer_surface) => list_visible_layer_surfaces(layer_map, None, &layer_surface_is_visible)
+            .find(|layer_surface| grab_layer_surface == *layer_surface)
+            .map(SceneItem::LayerPopups),
+        KeyboardFocusTarget::LockSurface(_) => None,
+    });
 
     let system_popups = list_visible_windows(
         workspace,
         WindowStackingLayers::Include(&[WindowStackingLayer::System]),
         &window_is_visible,
     )
+    .filter(|window| !window_is_grabbed_popup_root(window))
     .map(SceneItem::WindowPopups);
 
     let system_windows = list_visible_windows(
@@ -123,6 +166,7 @@ where
         WindowStackingLayers::Exclude(&[WindowStackingLayer::System]),
         &window_is_visible,
     )
+    .filter(|window| !window_is_grabbed_popup_root(window))
     .map(SceneItem::WindowPopups);
 
     let toplevel_windows = list_visible_windows(
@@ -135,18 +179,22 @@ where
 
     let layer_surface_popups = [Layer::Overlay, Layer::Top, Layer::Bottom, Layer::Background]
         .into_iter()
-        .flat_map(|layer| list_visible_layer_surfaces(layer_map, layer, &layer_surface_is_visible))
+        .flat_map(|layer| list_visible_layer_surfaces(layer_map, Some(layer), &layer_surface_is_visible))
+        .filter(|layer_surface| !layer_surface_is_grabbed_popup_root(layer_surface))
         .map(SceneItem::LayerPopups);
 
     let overlay_layer_surfaces =
-        list_visible_layer_surfaces(layer_map, Layer::Overlay, &layer_surface_is_visible).map(SceneItem::LayerSurfaces);
-    let top_layer_surfaces = list_visible_layer_surfaces(layer_map, Layer::Top, &layer_surface_is_visible).map(SceneItem::LayerSurfaces);
+        list_visible_layer_surfaces(layer_map, Some(Layer::Overlay), &layer_surface_is_visible).map(SceneItem::LayerSurfaces);
+    let top_layer_surfaces =
+        list_visible_layer_surfaces(layer_map, Some(Layer::Top), &layer_surface_is_visible).map(SceneItem::LayerSurfaces);
     let bottom_layer_surfaces =
-        list_visible_layer_surfaces(layer_map, Layer::Bottom, &layer_surface_is_visible).map(SceneItem::LayerSurfaces);
+        list_visible_layer_surfaces(layer_map, Some(Layer::Bottom), &layer_surface_is_visible).map(SceneItem::LayerSurfaces);
     let background_layer_surfaces =
-        list_visible_layer_surfaces(layer_map, Layer::Background, &layer_surface_is_visible).map(SceneItem::LayerSurfaces);
+        list_visible_layer_surfaces(layer_map, Some(Layer::Background), &layer_surface_is_visible).map(SceneItem::LayerSurfaces);
 
-    let mut items = system_popups
+    let mut items = grabbed_popup_item
+        .into_iter()
+        .chain(system_popups)
         .chain(system_windows)
         .chain(std::iter::once(SceneItem::CycleWireframe))
         .chain(toplevel_popups)

@@ -1743,7 +1743,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                         output_scale: output.current_scale().fractional_scale(),
                     },
                 };
-                keyboard_focus_context.walk_scene(workspace, &layer_map, &output)
+                keyboard_focus_context.walk_scene(workspace, &layer_map, &output, self.core.grab_state.active_popup_grab_root())
             };
 
             match target {
@@ -1794,7 +1794,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 output_geo,
                 output_scale: output.current_scale().fractional_scale(),
             };
-            hit_test_context.walk_scene(workspace, &layer_map, output)
+            hit_test_context.walk_scene(workspace, &layer_map, output, self.core.grab_state.active_popup_grab_root())
         } else {
             None
         }
