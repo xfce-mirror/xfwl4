@@ -42,20 +42,10 @@ pub trait CairoImageSurfaceExt {
 
 impl CairoImageSurfaceExt for cairo::ImageSurface {
     fn scale_aspect(&self, width: u32, height: u32) -> anyhow::Result<cairo::ImageSurface> {
-        let size: Size<_, Buffer> = (width, height).into();
-        let self_size: Size<_, Buffer> = (self.width(), self.height()).into();
+        let self_size = Size::<i32, Buffer>::new(self.width(), self.height());
+        let scaled_size = aspect_fit(self_size, Size::<i32, Buffer>::new(width as i32, height as i32));
 
-        let aspect = self_size.w as f64 / self_size.h as f64;
-        let final_aspect = size.w as f64 / size.h as f64;
-
-        let scaled_size: Size<i32, Buffer> = if aspect > final_aspect {
-            Size::<_, Buffer>::new(size.w as f64, size.w as f64 / aspect)
-        } else {
-            Size::<_, Buffer>::new(size.h as f64 * aspect, size.h as f64)
-        }
-        .to_i32_floor::<i32>();
-
-        if (self_size.w == scaled_size.w && self_size.h <= self_size.w) || (self_size.h == scaled_size.h && self_size.w <= self_size.h) {
+        if scaled_size == self_size {
             Ok(self.clone())
         } else {
             let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, scaled_size.w, scaled_size.h)?;
@@ -138,5 +128,52 @@ impl CairoImageSurfaceExt for cairo::ImageSurface {
             size: (width, height).into(),
             scale: 1,
         })
+    }
+}
+
+/// The largest size with `size`'s aspect ratio that fits inside `target`
+fn aspect_fit(size: Size<i32, Buffer>, target: Size<i32, Buffer>) -> Size<i32, Buffer> {
+    if size.w <= 0 || size.h <= 0 {
+        size
+    } else if (target.w as i64) * (size.h as i64) < (target.h as i64) * (size.w as i64) {
+        let h = (2 * target.w as i64 * size.h as i64 + size.w as i64) / (2 * size.w as i64);
+        Size::new(target.w, h as i32)
+    } else {
+        let w = (2 * target.h as i64 * size.w as i64 + size.h as i64) / (2 * size.h as i64);
+        Size::new(w as i32, target.h)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fit(w: i32, h: i32, target_w: i32, target_h: i32) -> (i32, i32) {
+        let size = aspect_fit(Size::new(w, h), Size::new(target_w, target_h));
+        (size.w, size.h)
+    }
+
+    #[test]
+    fn aspect_fit_keeps_exact_fits() {
+        assert_eq!(fit(22, 22, 22, 22), (22, 22));
+        assert_eq!(fit(33, 33, 33, 33), (33, 33));
+        assert_eq!(fit(9, 7, 9, 8), (9, 7));
+        assert_eq!(fit(5, 29, 5, 30), (5, 29));
+        assert_eq!(fit(29, 5, 30, 5), (29, 5));
+    }
+
+    #[test]
+    fn aspect_fit_uses_the_constraining_axis() {
+        assert_eq!(fit(48, 48, 22, 22), (22, 22));
+        assert_eq!(fit(44, 44, 33, 33), (33, 33));
+        assert_eq!(fit(96, 64, 22, 22), (22, 15));
+        assert_eq!(fit(64, 96, 22, 22), (15, 22));
+        assert_eq!(fit(10, 10, 33, 22), (22, 22));
+    }
+
+    #[test]
+    fn aspect_fit_ignores_empty_surfaces() {
+        assert_eq!(fit(0, 0, 22, 22), (0, 0));
+        assert_eq!(fit(22, 0, 22, 22), (22, 0));
     }
 }
