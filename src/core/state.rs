@@ -681,19 +681,32 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     fn update_toplevel_icon_sizes(&mut self) {
         const WANTED_ICON_SIZES: &[i32] = &[16, 32, 48, 64, 128, 256, 512];
 
-        let mut icon_sizes = WANTED_ICON_SIZES.to_vec();
-        if let Some(menu_button) = self
+        let output_scales = self
+            .core
+            .workspace_manager
+            .outputs()
+            .map(|output| output.current_scale().fractional_scale())
+            .chain([1.])
+            .collect::<Vec<_>>();
+
+        let menu_button_sizes = self
             .core
             .decorations_resources
             .decoration_theme()
             .and_then(|theme| theme.button_texture(DecorButtonName::Menu, DecorButtonState::Active, DecorBackgroundState::Active))
-        {
-            let icon_size = menu_button.size().w.min(menu_button.size().h);
-            if !icon_sizes.contains(&icon_size) {
-                icon_sizes.push(icon_size);
-                icon_sizes.sort();
-            }
-        }
+            .map(|menu_button| menu_button.size().w.min(menu_button.size().h))
+            .into_iter()
+            .flat_map(|button_px| {
+                output_scales
+                    .iter()
+                    .copied()
+                    .map(move |scale| (button_px as f64 / scale).round() as i32)
+            })
+            .filter(|icon_size| *icon_size > 0);
+
+        let mut icon_sizes = WANTED_ICON_SIZES.iter().copied().chain(menu_button_sizes).collect::<Vec<_>>();
+        icon_sizes.sort_unstable();
+        icon_sizes.dedup();
 
         self.core.replace_toplevel_icon_sizes(icon_sizes);
     }
