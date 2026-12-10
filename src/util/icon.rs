@@ -290,9 +290,17 @@ impl Icon {
     ///
     /// `width` and `height` are interpreted as scaled/logical pixels.
     pub fn load<IT: IconTheme>(&self, width: u32, height: u32, scale: f64, icon_theme: &IT) -> anyhow::Result<cairo::ImageSurface> {
+        let phys_size = Size::<_, Logical>::new(width, height)
+            .to_f64()
+            .to_buffer(scale, Transform::Normal)
+            .to_i32_floor::<u32>();
+
         match self {
             Self::Named(icon_name) => icon_theme.load_icon(icon_name, width.min(height), scale),
-            Self::File(path) => Pixbuf::from_file(path)?.to_surface(scale),
+            Self::File(path) => {
+                let pixbuf = Pixbuf::from_file_at_scale(path, phys_size.w as i32, phys_size.h as i32, true)?;
+                pixbuf.to_surface(scale)
+            }
             Self::Pixels(pixels) => pixels.to_surface(),
         }
         .or_else(|err| {
@@ -301,10 +309,6 @@ impl Icon {
         })
         .and_then(|surface| {
             surface.set_device_scale(scale, scale);
-            let phys_size = Size::<_, Logical>::new(width, height)
-                .to_f64()
-                .to_buffer(scale, Transform::Normal)
-                .to_i32_floor::<u32>();
             surface.scale_aspect(phys_size.w, phys_size.h)
         })
     }

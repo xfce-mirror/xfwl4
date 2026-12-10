@@ -21,7 +21,7 @@ use anyhow::anyhow;
 use gtk::cairo;
 use smithay::utils::{Logical, Size, Transform};
 
-use crate::util::{cairo_ext::CairoImageSurfaceExt, gdk_pixbuf_ext::GdkPixbufSurfaceExt, icon_theme::IconTheme};
+use crate::util::{gdk_pixbuf_ext::GdkPixbufSurfaceExt, icon_theme::IconTheme};
 
 #[derive(Debug, Clone)]
 pub struct FreedesktopIconsIconTheme {
@@ -63,15 +63,13 @@ impl IconTheme for FreedesktopIconsIconTheme {
             .ok_or_else(|| anyhow!("Unable to find icon {icon_name} in icon theme"))
             .inspect_err(|err| tracing::debug!("{err}"))?;
 
-        let render_size = size as i32 * scalei as i32;
-        let pixbuf = gdk_pixbuf::Pixbuf::from_file_at_scale(&icon_path, render_size, render_size, true)
-            .inspect_err(|err| tracing::debug!("Failed to load icon at {}:  {err}", icon_path.display()))?;
-
-        let surface = pixbuf.to_surface(scale)?;
-        let final_size = Size::<_, Logical>::new(size, size)
+        let render_size = Size::<_, Logical>::new(size, size)
             .to_f64()
             .to_buffer(scale, Transform::Normal)
-            .to_i32_floor::<u32>();
-        surface.scale_aspect(final_size.w, final_size.h)
+            .to_i32_floor::<i32>();
+        let pixbuf = gdk_pixbuf::Pixbuf::from_file_at_scale(&icon_path, render_size.w, render_size.h, true)
+            .inspect_err(|err| tracing::debug!("Failed to load icon at {}:  {err}", icon_path.display()))?;
+
+        pixbuf.to_surface(scale)
     }
 }
