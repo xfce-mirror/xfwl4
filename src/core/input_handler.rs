@@ -2127,7 +2127,10 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
     fn process_keyboard_shortcut(&self, modifier_mask: ModifierType, keysym: Keysym, scope: ShortcutScope) -> Option<KeyAction> {
         let modifier_mask = modifier_mask_for_keyboard_shortcuts(modifier_mask);
 
-        if modifier_mask == (ModifierType::CONTROL_MASK | ModifierType::MOD1_MASK) && keysym == Keysym::BackSpace {
+        if modifier_mask == (ModifierType::CONTROL_MASK | ModifierType::MOD1_MASK)
+            && keysym == Keysym::BackSpace
+            && !self.core.session_is_locked()
+        {
             Some(KeyAction::Quit)
         } else if (xkb::KEY_XF86Switch_VT_1..=xkb::KEY_XF86Switch_VT_12).contains(&keysym.raw()) {
             Some(KeyAction::VtSwitch((keysym.raw() - xkb::KEY_XF86Switch_VT_1 + 1) as i32))
