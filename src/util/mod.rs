@@ -20,5 +20,6 @@ pub(crate) mod gdk_pixbuf_ext;
 pub(crate) mod icon;
 pub(crate) mod icon_theme;
 mod output_ext;
+pub(crate) mod thread_pool;
 
 pub(crate) use output_ext::OutputExt;

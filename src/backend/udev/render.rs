@@ -46,10 +46,7 @@ use std::{
     io,
     ops::Not,
     rc::Rc,
-    sync::{
-        Arc, Once,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Once,
     time::{Duration, Instant},
 };
 
@@ -59,12 +56,11 @@ use crate::{
         render::*,
         state::{Xfwl4Core, Xfwl4State},
     },
-    util::OutputExt,
+    util::{OutputExt, thread_pool::ThreadPool},
 };
 
 use anyhow::{Context, anyhow};
 use calloop::{Interest, PostAction, generic::Generic};
-use rayon::{ThreadPool, ThreadPoolBuilder};
 use smithay::{
     backend::{
         SwapBuffersError,
@@ -184,7 +180,7 @@ pub(super) struct SurfaceData {
     pub dmabuf_feedback: Option<SurfaceDmabufFeedback>,
     pub last_presentation_time: Option<Time<Monotonic>>,
     pub vblank_throttle_timer: Option<RegistrationToken>,
-    pub render_fence_thread_pool: Option<(Arc<AtomicBool>, ThreadPool)>,
+    pub render_fence_thread_pool: Option<ThreadPool>,
     pub render_fence_sources: Vec<RegistrationToken>,
     pub render_durations: VecDeque<Duration>,
     pub blanked: bool,
@@ -486,21 +482,15 @@ impl UdevData {
                             surface.render_fence_sources.push(token);
                         } else {
                             if surface.render_fence_thread_pool.is_none() {
-                                surface.render_fence_thread_pool = Some((Arc::new(AtomicBool::new(true)), {
-                                    let output_name = output.name();
-                                    ThreadPoolBuilder::new()
-                                        .num_threads(4)
-                                        .thread_name(move |i| format!("sync-{output_name}-{i}"))
-                                        .build()
-                                        .expect("thread pool should build")
-                                }));
+                                surface.render_fence_thread_pool =
+                                    Some(ThreadPool::new(&format!("sync-{}", output.name()), 1, 8, Duration::from_secs(15)));
                             }
 
-                            if let Some((pool_running, pool)) = &surface.render_fence_thread_pool {
-                                let pool_running = Arc::clone(pool_running);
-                                pool.spawn_fifo(move || {
+                            if let Some(pool) = &surface.render_fence_thread_pool {
+                                let state = pool.state();
+                                pool.spawn(move || {
                                     loop {
-                                        if !pool_running.load(Ordering::Acquire) {
+                                        if !state.is_running() {
                                             break;
                                         } else if sync.wait().is_ok() {
                                             record_render_duration();

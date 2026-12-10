@@ -44,7 +44,6 @@ use std::{
     cell::RefCell,
     collections::{VecDeque, hash_map::HashMap},
     path::Path,
-    sync::atomic::Ordering,
     time::Duration,
 };
 
@@ -477,8 +476,8 @@ impl Xfwl4State<UdevData> {
                 for token in surface.render_fence_sources {
                     self.core.unregister_source(token);
                 }
-                if let Some((pool_running, _)) = surface.render_fence_thread_pool {
-                    pool_running.store(false, Ordering::Release);
+                if let Some(pool) = surface.render_fence_thread_pool {
+                    pool.shutdown_now();
                 }
 
                 self.backend.wlr_output_power_management_state.output_destroyed(&surface.output);
