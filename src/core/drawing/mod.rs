@@ -43,6 +43,7 @@
 pub(crate) mod decorations;
 pub(in crate::core) mod find_pointer;
 mod pointer;
+pub(in crate::core) mod session_lock;
 pub(crate) mod shadows;
 pub(crate) mod ssd;
 pub(in crate::core) mod wireframe;

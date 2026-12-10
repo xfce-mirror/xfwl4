@@ -1,4 +1,5 @@
 resources/xfwl4.desktop.in
+src/core/drawing/session_lock.rs
 src/core/shell/mod.rs
 src/core/workspaces/manager.rs
 src/ui/window_menu.rs

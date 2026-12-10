@@ -102,6 +102,7 @@ use crate::{
         drawing::{
             PointerRenderElement,
             find_pointer::FindPointerOverlay,
+            session_lock::SessionLockRenderElements,
             shadows::{ShadowCache, ShadowKey},
             wireframe::Wireframe,
             zoom::ZoomedRenderElement,
@@ -146,6 +147,7 @@ render_elements! {
         R: ImportAll + ImportMem + AsGlesRenderer,
         <R as RendererSuper>::Error: FromGlesError;
     Space=SpaceRenderElements<R, E>,
+    Lock=SessionLockRenderElements<R>,
     Window=Wrap<E>,
     Custom=CustomRenderElements<R>,
 }
@@ -159,6 +161,7 @@ where
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             BaseOutputRenderElements::Space(_) => f.debug_tuple("Space").finish_non_exhaustive(),
+            BaseOutputRenderElements::Lock(_) => f.debug_tuple("Lock").finish_non_exhaustive(),
             BaseOutputRenderElements::Window(_) => f.debug_tuple("Window").finish_non_exhaustive(),
             BaseOutputRenderElements::Custom(_) => f.debug_tuple("Custom").finish_non_exhaustive(),
             BaseOutputRenderElements::_GenericCatcher(_) => unreachable!(),
@@ -551,18 +554,22 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         }
 
         let (elements, clear_color) = if self.session_is_locked() {
-            if let Some(lock_surface) = self.session_lock_surface_for_output(output) {
-                let elements = render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(
-                    renderer,
-                    &lock_surface,
-                    (0, 0),
-                    scale,
-                    1.,
-                    Kind::Unspecified,
-                )
-                .into_iter()
-                .map(|elem| BaseOutputRenderElements::Space(SpaceRenderElements::Surface(elem)))
-                .collect::<Vec<_>>();
+            if let Some(lock_render_source) = self.protocol_delegates.session_lock_render_source_for_output(output)
+                && let Some(output_geometry) = output_geometry
+            {
+                let elements = lock_render_source
+                    .render_elements(
+                        renderer,
+                        (0, 0).into(),
+                        output_geometry.size,
+                        fractional_scale,
+                        &self.config,
+                        &self.ui_settings,
+                        &self.decorations_resources,
+                    )
+                    .into_iter()
+                    .map(BaseOutputRenderElements::Lock)
+                    .collect::<Vec<_>>();
                 (elements, CLEAR_COLOR_BLACK)
             } else {
                 (vec![], CLEAR_COLOR_BLACK)
@@ -684,9 +691,9 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
                 surface_presentation_feedback_flags_from_states(surface, None, render_element_states)
             });
         }
-        if let Some(surface) = self.session_lock_surface_for_output(output) {
+        if let Some(surface) = self.session_lock_wl_surface_for_output(output) {
             take_presentation_feedback_surface_tree(
-                &surface,
+                surface,
                 &mut output_presentation_feedback,
                 surface_primary_scanout_output,
                 |surface, _| surface_presentation_feedback_flags_from_states(surface, None, render_element_states),
@@ -712,7 +719,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         update_primary_scanout_output(
             self.workspace_manager.active_workspace(),
             output,
-            self.session_lock_surface_for_output(output).as_ref(),
+            self.session_lock_wl_surface_for_output(output),
             self.cursor_state.dnd_icon_ref(),
             self.cursor_state.pointer_element().status(),
             render_element_states,
@@ -1116,8 +1123,8 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         // calling the commit handler which in turn again could access the layer map.
         std::mem::drop(map);
 
-        if let Some(surface) = self.core.session_lock_surface_for_output(output) {
-            with_surfaces_surface_tree(&surface, |surface, states| {
+        if let Some(surface) = self.core.session_lock_wl_surface_for_output(output) {
+            with_surfaces_surface_tree(surface, |surface, states| {
                 let primary_scanout_output = surface_primary_scanout_output(surface, states);
 
                 if let Some(output) = primary_scanout_output.as_ref() {
@@ -1137,9 +1144,9 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 }
             });
 
-            send_frames_surface_tree(&surface, output, time, throttle, surface_primary_scanout_output);
+            send_frames_surface_tree(surface, output, time, throttle, surface_primary_scanout_output);
             if let Some(dmabuf_feedback) = dmabuf_feedback.as_ref() {
-                send_dmabuf_feedback_surface_tree(&surface, output, surface_primary_scanout_output, |surface, _| {
+                send_dmabuf_feedback_surface_tree(surface, output, surface_primary_scanout_output, |surface, _| {
                     select_dmabuf_feedback(
                         surface,
                         render_element_states,

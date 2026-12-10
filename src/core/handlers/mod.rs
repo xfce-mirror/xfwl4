@@ -45,6 +45,7 @@ use std::collections::HashSet;
 use crate::{
     backend::Backend,
     core::{
+        drawing::session_lock::SessionLockRenderSource,
         shell::{WindowElement, WindowState},
         state::{Xfwl4Core, Xfwl4State},
     },
@@ -237,12 +238,17 @@ impl<BackendData: Backend + 'static> ProtocolDelegates<BackendData> {
     }
 
     #[inline]
-    pub(super) fn client_disconnected(&mut self, client_id: ClientId) {
-        self.ext_session_lock_state.client_disconnected(client_id);
+    pub(super) fn client_disconnected(&mut self, client_id: ClientId) -> bool {
+        self.ext_session_lock_state.client_disconnected(client_id)
     }
 
     pub(in crate::core) fn export_toplevel(&mut self, toplevel: &ToplevelSurface) -> XdgForeignHandle {
         self.xdg_foreign_state.export_toplevel::<Xfwl4State<BackendData>>(toplevel)
+    }
+
+    #[inline]
+    pub(super) fn session_lock_render_source_for_output(&mut self, output: &Output) -> Option<&mut SessionLockRenderSource> {
+        self.ext_session_lock_state.lock_render_source_for_output_mut(output)
     }
 }
 
@@ -268,11 +274,15 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
     }
 
     #[inline]
-    pub(super) fn session_lock_surface_for_output(&self, output: &Output) -> Option<WlSurface> {
+    pub(super) fn session_lock_wl_surface_for_output(&self, output: &Output) -> Option<&WlSurface> {
         self.protocol_delegates
             .ext_session_lock_state
-            .lock_surface_for_output(output)
-            .map(|lock_surface| lock_surface.wl_surface().clone())
+            .lock_render_source_for_output(output)
+            .and_then(|source| source.wl_surface())
+    }
+
+    pub(super) fn session_lock_invalidate_fallback_surfaces(&mut self) -> bool {
+        self.protocol_delegates.ext_session_lock_state.invalidate_fallback_surfaces()
     }
 
     #[inline]

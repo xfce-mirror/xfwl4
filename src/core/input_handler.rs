@@ -1721,9 +1721,9 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
 
         if self.core.session_is_locked() {
             if let Some(output) = { self.core.workspace_manager.output_under(location).next().cloned() }
-                && let Some(lock_surface) = self.core.session_lock_surface_for_output(&output)
+                && let Some(surface) = self.core.session_lock_wl_surface_for_output(&output).cloned()
             {
-                self.focus_target(KeyboardFocusTarget::LockSurface(lock_surface), serial, None);
+                self.focus_target(KeyboardFocusTarget::LockSurface(surface), serial, None);
             }
         } else if !self.core.pointer.is_grabbed()
             && (!keyboard.is_grabbed() || input_method.keyboard_grabbed())
@@ -1779,8 +1779,8 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 .and_then(|output| self.core.workspace_manager.output_geometry(output).map(|geom| (output, geom)))
                 .and_then(|(output, geom)| {
                     self.core
-                        .session_lock_surface_for_output(output)
-                        .map(|surface| (PointerFocusTarget::WlSurface(surface), geom.loc.to_f64()))
+                        .session_lock_wl_surface_for_output(output)
+                        .map(|surface| (PointerFocusTarget::WlSurface(surface.clone()), geom.loc.to_f64()))
                 })
         } else if let Some(workspace) = self.core.workspace_manager.workspaces().get(workspace_num as usize)
             && let Some(output) = output_for_pos()

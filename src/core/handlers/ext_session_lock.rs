@@ -37,7 +37,7 @@ use smithay::{
 
 use crate::{
     backend::Backend,
-    core::{focus::KeyboardFocusTarget, state::Xfwl4State, util::ClientExt},
+    core::{drawing::session_lock::SessionLockRenderSource, focus::KeyboardFocusTarget, state::Xfwl4State, util::ClientExt},
     util::OutputExt,
 };
 
@@ -74,8 +74,13 @@ enum LockState {
 pub struct ExtSessionLockState {
     manager_state: SessionLockManagerState,
     state: LockState,
-    lock_surfaces: HashMap<Output, LockSurface>,
-    logind_session: Option<SessionProxy>,
+    lock_render_sources: HashMap<Output, SessionLockRenderSource>,
+    logind_state: Option<LogindState>,
+}
+
+struct LogindState {
+    _session: SessionProxy,
+    session_id: String,
 }
 
 impl ExtSessionLockState {
@@ -88,8 +93,8 @@ impl ExtSessionLockState {
         Ok(Self {
             manager_state: SessionLockManagerState::new::<Xfwl4State<BackendData>, _>(dh, |client| !client.has_security_context()),
             state: LockState::default(),
-            lock_surfaces: HashMap::new(),
-            logind_session: None,
+            lock_render_sources: HashMap::new(),
+            logind_state: None,
         })
     }
 
@@ -109,8 +114,39 @@ impl ExtSessionLockState {
         )
     }
 
-    pub fn lock_surface_for_output(&self, output: &Output) -> Option<&LockSurface> {
-        self.lock_surfaces.get(output).filter(|ls| self.is_locked() && ls.alive())
+    pub(super) fn lock_render_source_for_output(&self, output: &Output) -> Option<&SessionLockRenderSource> {
+        if self.is_locked() {
+            self.lock_render_sources.get(output)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn lock_render_source_for_output_mut(&mut self, output: &Output) -> Option<&mut SessionLockRenderSource> {
+        if self.is_locked() {
+            if let LockState::Orphaned { .. } = &self.state
+                && !self.lock_render_sources.contains_key(output)
+            {
+                self.lock_render_sources.insert(
+                    output.clone(),
+                    SessionLockRenderSource::new_orphaned(self.logind_state.as_ref().map(|state| state.session_id.clone())),
+                );
+            }
+
+            self.lock_render_sources.get_mut(output)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn invalidate_fallback_surfaces(&mut self) -> bool {
+        if self.is_locked() {
+            self.lock_render_sources
+                .values_mut()
+                .fold(false, |accum, source| source.invalidate_placeholder() | accum)
+        } else {
+            false
+        }
     }
 
     pub(super) fn output_locked(&mut self, output: &Output) {
@@ -142,7 +178,7 @@ impl ExtSessionLockState {
         }
     }
 
-    pub(super) fn client_disconnected(&mut self, client_id: ClientId) {
+    pub(super) fn client_disconnected(&mut self, client_id: ClientId) -> bool {
         if let LockState::Locked {
             client_id: owner,
             previous_focus,
@@ -159,7 +195,10 @@ impl ExtSessionLockState {
                 since: Instant::now(),
                 previous_focus: previous_focus.take(),
             };
-            self.lock_surfaces.clear();
+            self.lock_render_sources.clear();
+            true
+        } else {
+            false
         }
     }
 
@@ -170,12 +209,12 @@ impl ExtSessionLockState {
         let token = handle
             .insert_source(executor, {
                 let holder = Rc::clone(&holder);
-                move |result: anyhow::Result<(SessionProxy, channel::Channel<Instant>)>, _, state| {
+                move |result: anyhow::Result<(SessionProxy, String, channel::Channel<Instant>)>, _, state| {
                     if let Some(token) = holder.take() {
                         state.core.loop_handle.remove(token);
 
                         match result {
-                            Ok((session, rx)) => {
+                            Ok((session, session_id, rx)) => {
                                 if state
                                     .core
                                     .loop_handle
@@ -186,7 +225,10 @@ impl ExtSessionLockState {
                                     })
                                     .is_ok()
                                 {
-                                    state.core.protocol_delegates.ext_session_lock_state.logind_session = Some(session);
+                                    state.core.protocol_delegates.ext_session_lock_state.logind_state = Some(LogindState {
+                                        _session: session,
+                                        session_id,
+                                    });
                                 }
                             }
                             Err(err) => tracing::debug!(%err, "Logind lock recovery unavailable"),
@@ -201,7 +243,7 @@ impl ExtSessionLockState {
         Ok(())
     }
 
-    async fn connect_logind() -> anyhow::Result<(SessionProxy, channel::Channel<Instant>)> {
+    async fn connect_logind() -> anyhow::Result<(SessionProxy, String, channel::Channel<Instant>)> {
         const LOGIND_DBUS_NAME: &str = "org.freedesktop.login1";
         const LOGIND_MANAGER_PATH: &str = "/org/freedesktop/login1";
 
@@ -218,18 +260,20 @@ impl ExtSessionLockState {
         let path = manager.get_session_by_pid_future(std::process::id()).await?;
         let session = SessionProxy::new_future(
             &bus,
-            DBusProxyFlags::DO_NOT_AUTO_START | DBusProxyFlags::DO_NOT_LOAD_PROPERTIES,
+            DBusProxyFlags::DO_NOT_AUTO_START,
             Some(LOGIND_DBUS_NAME),
             path.as_str(),
             Some(Duration::from_millis(250)),
         )
         .await?;
 
+        let session_id = session.id().ok_or_else(|| anyhow!("Unable to get session ID"))?;
+
         let (tx, rx) = channel::channel();
         session.connect_unlock(move |_| {
             let _ = tx.send(Instant::now());
         });
-        Ok((session, rx))
+        Ok((session, session_id, rx))
     }
 }
 
@@ -248,7 +292,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     fn finish_session_unlock(&mut self, previous_focus: Option<KeyboardFocusTarget>) {
         let lock = &mut self.core.protocol_delegates.ext_session_lock_state;
         lock.state = LockState::Unlocked;
-        lock.lock_surfaces.clear();
+        lock.lock_render_sources.clear();
         if let Some(previous_focus) = previous_focus {
             self.focus_target(previous_focus, SERIAL_COUNTER.next_serial(), None);
         }
@@ -326,14 +370,14 @@ impl<BackendData: Backend + 'static> SessionLockHandler for Xfwl4State<BackendDa
                     .core
                     .protocol_delegates
                     .ext_session_lock_state
-                    .lock_surfaces
-                    .retain(|_, v| v.wl_surface() != surf);
+                    .lock_render_sources
+                    .retain(|_, source| !source.holds_wl_surface(surf));
             });
             self.core
                 .protocol_delegates
                 .ext_session_lock_state
-                .lock_surfaces
-                .insert(output.clone(), surface);
+                .lock_render_sources
+                .insert(output.clone(), SessionLockRenderSource::new_lock_surface(surface));
             self.schedule_render_output(&output);
 
             if self

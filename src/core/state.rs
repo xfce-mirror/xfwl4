@@ -423,7 +423,11 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                         state.core.grab_state.clear_wireframe();
                     }
                     state.core.remove_window_client(WindowClient::Wayland(client_id.clone()));
-                    state.core.protocol_delegates.client_disconnected(client_id);
+
+                    if state.core.protocol_delegates.client_disconnected(client_id) {
+                        state.core.set_pointer_focus_dirty();
+                        state.schedule_render();
+                    }
                 }
             })
             .expect("Failed to insert client disconnect source");

@@ -29,6 +29,8 @@ use crate::{
 const XSETTINGS_CHANNEL_NAME: &str = "xsettings";
 
 const PROP_ICON_THEME_NAME: &str = "/Net/IconThemeName";
+const PROP_FONT_NAME: &str = "/Gtk/FontName";
+const PROP_MONOSPACE_FONT_NAME: &str = "/Gtk/MonospaceFontName";
 const PROP_FONT_HINTING_ENABLED: &str = "/Xft/Hinting";
 const PROP_FONT_HINT_STYLE: &str = "/Xft/HintStyle";
 const PROP_FONT_SUBPIXEL_ORDER: &str = "/Xft/RGBA";
@@ -41,6 +43,8 @@ const PROP_DOUBLE_CLICK_TIME: &str = "/Net/DoubleClickTime";
 
 // This is bad choice: 'hicolor' is not a real theme.
 const FALLBACK_ICON_THEME_NAME: &str = "hicolor";
+const FALLBACK_FONT_NAME: &str = "Sans 8";
+const FALLBACK_MONOSPACE_FONT_NAME: &str = "Monospace 9";
 #[cfg(feature = "xwayland")]
 const DEFAULT_FONT_DPI: i32 = 96;
 const DEFAULT_DND_DRAG_THRESHOLD: i32 = 8;
@@ -59,6 +63,8 @@ impl UiSettings {
             channel,
             [
                 PROP_ICON_THEME_NAME,
+                PROP_FONT_NAME,
+                PROP_MONOSPACE_FONT_NAME,
                 PROP_FONT_HINTING_ENABLED,
                 PROP_FONT_HINT_STYLE,
                 PROP_FONT_SUBPIXEL_ORDER,
@@ -83,6 +89,18 @@ impl UiSettings {
         self.0
             .get_property::<String>(PROP_ICON_THEME_NAME)
             .unwrap_or_else(|| FALLBACK_ICON_THEME_NAME.to_owned())
+    }
+
+    pub fn font_name(&self) -> String {
+        self.0
+            .get_property::<String>(PROP_FONT_NAME)
+            .unwrap_or_else(|| FALLBACK_FONT_NAME.to_owned())
+    }
+
+    pub fn monospace_font_name(&self) -> String {
+        self.0
+            .get_property::<String>(PROP_MONOSPACE_FONT_NAME)
+            .unwrap_or_else(|| FALLBACK_MONOSPACE_FONT_NAME.to_owned())
     }
 
     pub fn hint_style(&self) -> cairo::HintStyle {
@@ -147,6 +165,12 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 self.update_window_decorations_icon_theme();
             }
 
+            PROP_FONT_NAME | PROP_MONOSPACE_FONT_NAME => {
+                if self.core.session_lock_invalidate_fallback_surfaces() {
+                    self.schedule_render();
+                }
+            }
+
             PROP_FONT_HINTING_ENABLED | PROP_FONT_HINT_STYLE => {
                 let hinting = self.core.ui_settings.0.get_property(PROP_FONT_HINTING_ENABLED);
                 let hint_style = self.core.ui_settings.0.get_property::<String>(PROP_FONT_HINT_STYLE);
@@ -154,6 +178,9 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 if hint_style != self.core.decorations_resources.font_options().hint_style() {
                     self.core.decorations_resources.font_options_mut().set_hint_style(hint_style);
                     self.update_window_decorations_font_options();
+                    if self.core.session_lock_invalidate_fallback_surfaces() {
+                        self.schedule_render();
+                    }
                     #[cfg(feature = "xwayland")]
                     self.x11_update_xrm_xft();
                 }
@@ -170,6 +197,9 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     font_options.set_subpixel_order(subpixel_order);
                     font_options.set_antialias(antialias);
                     self.update_window_decorations_font_options();
+                    if self.core.session_lock_invalidate_fallback_surfaces() {
+                        self.schedule_render();
+                    }
                     #[cfg(feature = "xwayland")]
                     self.x11_update_xrm_xft();
                 }
@@ -186,6 +216,9 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     font_options.set_antialias(antialias);
                     font_options.set_subpixel_order(subpixel_order);
                     self.update_window_decorations_font_options();
+                    if self.core.session_lock_invalidate_fallback_surfaces() {
+                        self.schedule_render();
+                    }
                     #[cfg(feature = "xwayland")]
                     self.x11_update_xrm_xft();
                 }
