@@ -24,7 +24,7 @@ use std::{
 
 use anyhow::anyhow;
 use calloop::{LoopHandle, channel, futures::executor};
-use gio::{BusType, DBusProxyFlags};
+use gio::{BusType, Cancellable, DBusProxyFlags};
 use smithay::{
     output::{Output, WeakOutput},
     reexports::wayland_server::{DisplayHandle, Resource, backend::ClientId, protocol::wl_output::WlOutput},
@@ -79,7 +79,7 @@ pub struct ExtSessionLockState {
 }
 
 struct LogindState {
-    _session: SessionProxy,
+    session: SessionProxy,
     session_id: String,
 }
 
@@ -225,10 +225,8 @@ impl ExtSessionLockState {
                                     })
                                     .is_ok()
                                 {
-                                    state.core.protocol_delegates.ext_session_lock_state.logind_state = Some(LogindState {
-                                        _session: session,
-                                        session_id,
-                                    });
+                                    state.core.protocol_delegates.ext_session_lock_state.logind_state =
+                                        Some(LogindState { session, session_id });
                                 }
                             }
                             Err(err) => tracing::debug!(%err, "Logind lock recovery unavailable"),
@@ -293,6 +291,10 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let lock = &mut self.core.protocol_delegates.ext_session_lock_state;
         lock.state = LockState::Unlocked;
         lock.lock_render_sources.clear();
+        if let Some(logind) = &lock.logind_state {
+            logind.session.set_locked_hint(false, Cancellable::NONE, |_| {});
+        }
+
         if let Some(previous_focus) = previous_focus {
             self.focus_target(previous_focus, SERIAL_COUNTER.next_serial(), None);
         }
@@ -342,6 +344,10 @@ impl<BackendData: Backend + 'static> SessionLockHandler for Xfwl4State<BackendDa
             } else {
                 self.core.protocol_delegates.ext_session_lock_state.state = LockState::Locked { client_id, previous_focus };
                 confirmation.lock();
+            }
+
+            if let Some(logind) = &self.core.protocol_delegates.ext_session_lock_state.logind_state {
+                logind.session.set_locked_hint(true, Cancellable::NONE, |_| {});
             }
 
             self.schedule_render();

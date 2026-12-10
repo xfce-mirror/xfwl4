@@ -8,6 +8,11 @@
   </interface>
   <interface name="org.freedesktop.login1.Session">
     <property name="Id" type="s" access="read"/>
+
+    <method name="SetLockedHint">
+      <arg name="locked" type="b" direction="in"/>
+    </method>
+
     <signal name="Unlock"/>
   </interface>
 </node>
