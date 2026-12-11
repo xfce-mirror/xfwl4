@@ -12,7 +12,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: xfwl4.main\n"
 "Report-Msgid-Bugs-To: https://gitlab.xfce.org/\n"
-"POT-Creation-Date: 2026-07-30 13:05+0200\n"
+"POT-Creation-Date: 2026-12-10 13:05+0100\n"
 "PO-Revision-Date: 2026-06-22 12:46+0000\n"
 "Last-Translator: Priit Jõerüüt <transifex@joeruut.com>, 2026\n"
 "Language-Team: Estonian (https://app.transifex.com/xfce/teams/16840/et/)\n"
@@ -30,98 +30,114 @@ msgstr "Xfce sessioon (Wayland)"
 msgid "The Xfce Desktop Environment, Wayland Edition"
 msgstr "Xfce'i töölauakeskonna variant Waylandiga"
 
-#: src/core/shell/mod.rs:704
+#: src/core/drawing/session_lock.rs:247
+msgid ""
+"The session lock application has crashed. To unlock your session, from a "
+"different terminal, run:"
+msgstr ""
+"Sessioonilukustuse rakendus on jooksnud kokku. Sinu sessiooni lukustuse "
+"avamiseks proovi muust terminalist käivitada käsku: "
+
+#: src/core/drawing/session_lock.rs:249
+msgid ""
+"The session lock application has crashed. Your session is now permanently "
+"locked."
+msgstr ""
+"Sessioonilukustuse rakendus on jooksnud kokku. Sinu sessioon on nüüd "
+"püsivalt lukus."
+
+#: src/core/shell/mod.rs:705
 msgid "Application Unresponsive"
 msgstr "Rakendus enam ei reageeri"
 
-#: src/core/shell/mod.rs:706
+#: src/core/shell/mod.rs:707
 msgid "Do you want to terminate the application?"
 msgstr "Kas soovid selle rakenduse töö lõpetada?"
 
-#: src/core/shell/mod.rs:708
+#: src/core/shell/mod.rs:710
 msgid "No"
 msgstr "Ei"
 
-#: src/core/shell/mod.rs:710
+#: src/core/shell/mod.rs:712
 msgid "Terminate"
 msgstr "Lõpeta"
 
-#: src/ui/window_menu.rs:101
+#: src/ui/window_menu.rs:103
 msgid "Ma_ximize"
 msgstr "_Maksimeeri"
 
-#: src/ui/window_menu.rs:102
+#: src/ui/window_menu.rs:104
 msgid "Unma_ximize"
 msgstr "Võta maksimeerimine tagasi"
 
-#: src/ui/window_menu.rs:111
+#: src/ui/window_menu.rs:117
 msgid "Mi_nimize"
 msgstr "Mi_nimeeri"
 
-#: src/ui/window_menu.rs:119
+#: src/ui/window_menu.rs:129
 msgid "Minimize _Other Windows"
 msgstr "Haagi aknaid teiste akende külge"
 
-#: src/ui/window_menu.rs:126
+#: src/ui/window_menu.rs:140
 msgid "_Move"
 msgstr "L_iiguta"
 
-#: src/ui/window_menu.rs:134
+#: src/ui/window_menu.rs:152
 msgid "_Resize"
 msgstr "Muuda suu_rust"
 
-#: src/ui/window_menu.rs:144
+#: src/ui/window_menu.rs:166
 msgid "Always on _Top"
 msgstr "Ala_ti kõige pealmine"
 
-#: src/ui/window_menu.rs:154
+#: src/ui/window_menu.rs:182
 msgid "_Same as Other Windows"
 msgstr "_Sama kui muudel akendel"
 
-#: src/ui/window_menu.rs:163
+#: src/ui/window_menu.rs:197
 msgid "Always _Below Other Windows"
 msgstr "Alati teiste _akende all"
 
-#: src/ui/window_menu.rs:175
+#: src/ui/window_menu.rs:215
 msgid "Roll Window Up"
 msgstr "Rulli aken kokku"
 
-#: src/ui/window_menu.rs:176
+#: src/ui/window_menu.rs:216
 msgid "Roll Window Down"
 msgstr "Rulli aken lahti"
 
-#: src/ui/window_menu.rs:185
+#: src/ui/window_menu.rs:239
 msgid "_Fullscreen"
 msgstr "_Täisekraanivaade"
 
-#: src/ui/window_menu.rs:186
+#: src/ui/window_menu.rs:240
 msgid "Un_fullscreen"
 msgstr "_Välju täisekraanivaatest"
 
-#: src/ui/window_menu.rs:197
+#: src/ui/window_menu.rs:255
 msgid "Always on _Visible Workspace"
 msgstr "Alati kuva nähta_vas tööruumis"
 
-#: src/ui/window_menu.rs:205
+#: src/ui/window_menu.rs:267
 msgid "Move to Another _Workspace"
 msgstr "Tõsta teise _tööruumi"
 
-#: src/ui/window_menu.rs:228
+#: src/ui/window_menu.rs:293
 msgid "Monitor Left"
 msgstr "Monitor vasakul"
 
-#: src/ui/window_menu.rs:229
+#: src/ui/window_menu.rs:294
 msgid "Monitor Right"
 msgstr "Monitor paremal"
 
-#: src/ui/window_menu.rs:230
+#: src/ui/window_menu.rs:295
 msgid "Monitor Up"
 msgstr "Monitor ülal"
 
-#: src/ui/window_menu.rs:231
+#: src/ui/window_menu.rs:296
 msgid "Monitor Down"
 msgstr "Monitor all"
 
-#: src/ui/window_menu.rs:253
+#: src/ui/window_menu.rs:322
 msgid "_Close"
 msgstr "_Sulge"
