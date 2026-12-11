@@ -40,7 +40,7 @@ use crate::{
             DecorationTheme, Direction,
         },
         shell::ssd::{ButtonToggledStates, Corner, FrameSection, HoverState, PieceRole, PressedState, title_slot_texture},
-        util::{FreedesktopIconsIconTheme, IconCache},
+        util::{FdoIconTheme, IconCache},
     },
     util::{
         cairo_ext::CairoImageSurfaceExt,
@@ -205,7 +205,7 @@ pub(in crate::core) fn load_window_icon(
     menu_extents: &Rectangle<i32, Physical>,
     scale: f64,
     window_icon: &IconSource,
-    icon_theme: &FreedesktopIconsIconTheme,
+    icon_theme: &FdoIconTheme,
     icon_cache: &IconCache,
 ) -> Option<Argb32Pixels> {
     (!menu_extents.is_empty())

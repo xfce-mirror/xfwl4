@@ -3665,7 +3665,6 @@ dependencies = [
  "calloop",
  "clap",
  "fps_ticker",
- "freedesktop-icons",
  "futures",
  "gdbus-codegen-macros",
  "gdk-pixbuf",

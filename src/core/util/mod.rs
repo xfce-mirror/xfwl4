@@ -18,7 +18,7 @@
 mod calloop_child_source;
 mod click;
 mod client_ext;
-mod fd_icons_icon_theme;
+mod fdo_icon_theme;
 mod geometry_ext;
 mod icon_cache;
 mod image_copy_ext;
@@ -38,7 +38,7 @@ pub(crate) mod xpm;
 pub use calloop_child_source::{CalloopChildSource, ChildExited};
 pub use click::DoubleClickState;
 pub use client_ext::ClientExt;
-pub use fd_icons_icon_theme::FreedesktopIconsIconTheme;
+pub use fdo_icon_theme::{FdoIconTheme, ThemedIconInfo};
 pub use geometry_ext::*;
 pub use icon_cache::IconCache;
 pub use image_copy_ext::{OutputImageCopyExt, WindowImageCopyExt};

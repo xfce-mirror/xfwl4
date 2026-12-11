@@ -127,7 +127,7 @@ use crate::{
         },
         input_handler::InputState,
         shell::{GrabState, ShellState, ssd::DecorationInput},
-        util::{CalloopChildSource, ChildExited, ClientExt, FreedesktopIconsIconTheme, LaptopLidState, get_laptop_lid_state},
+        util::{CalloopChildSource, ChildExited, ClientExt, FdoIconTheme, LaptopLidState, get_laptop_lid_state},
         workspaces::WorkspaceManager,
     },
     protocols::{
@@ -391,7 +391,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let accessibility_state = AccessibilityState::<BackendData>::new(&dh);
 
         let ui_settings = UiSettings::new(handle.clone());
-        let icon_theme = FreedesktopIconsIconTheme::new(ui_settings.icon_theme_name());
+        let icon_theme = FdoIconTheme::new(&ui_settings.icon_theme_name());
         let font_options = {
             let mut options = gtk::cairo::FontOptions::new().expect("creating cairo FontOptions should not fail");
             options.set_hint_metrics(gtk::cairo::HintMetrics::On);

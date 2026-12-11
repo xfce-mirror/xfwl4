@@ -157,10 +157,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 let icon_theme_name = value
                     .and_then(|value| value.get::<String>().ok())
                     .unwrap_or_else(|| FALLBACK_ICON_THEME_NAME.to_owned());
-                self.core
-                    .decorations_resources
-                    .icon_theme_mut()
-                    .set_icon_theme_name(&icon_theme_name);
+                self.core.decorations_resources.icon_theme_mut().set_theme_name(&icon_theme_name);
                 self.core.decorations_resources.clear_icon_cache();
                 self.update_window_decorations_icon_theme();
             }

@@ -93,7 +93,6 @@ cairo.workspace = true
 calloop.workspace = true
 clap.workspace = true
 fps_ticker = { workspace = true, optional = true }
-freedesktop-icons.workspace = true
 futures.workspace = true
 gdbus-codegen-macros.workspace = true
 gdk-pixbuf.workspace = true

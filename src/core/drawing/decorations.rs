@@ -41,7 +41,7 @@ use smithay::{
 
 use crate::core::{
     drawing::shadows::ShadowCache,
-    util::{FreedesktopIconsIconTheme, IconCache, xpm},
+    util::{FdoIconTheme, IconCache, xpm},
 };
 
 // Tiles a texture across a geometry, with optional 3-slice horizontal margins.
@@ -114,13 +114,13 @@ pub struct DecorationResources {
     decoration_theme: Option<DecorationTheme>,
     font_map: gtk::pango::FontMap,
     font_options: gtk::cairo::FontOptions,
-    icon_theme: FreedesktopIconsIconTheme,
+    icon_theme: FdoIconTheme,
     icon_cache: IconCache,
     shadow_cache: ShadowCache,
 }
 
 impl DecorationResources {
-    pub fn new(font_options: gtk::cairo::FontOptions, icon_theme: FreedesktopIconsIconTheme) -> Self {
+    pub fn new(font_options: gtk::cairo::FontOptions, icon_theme: FdoIconTheme) -> Self {
         Self {
             decoration_theme: None,
             font_map: pangocairo::FontMap::new(),
@@ -139,11 +139,11 @@ impl DecorationResources {
         self.decoration_theme = Some(theme);
     }
 
-    pub fn icon_theme(&self) -> &FreedesktopIconsIconTheme {
+    pub fn icon_theme(&self) -> &FdoIconTheme {
         &self.icon_theme
     }
 
-    pub fn icon_theme_mut(&mut self) -> &mut FreedesktopIconsIconTheme {
+    pub fn icon_theme_mut(&mut self) -> &mut FdoIconTheme {
         &mut self.icon_theme
     }
 
