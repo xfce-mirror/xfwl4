@@ -12,7 +12,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: xfwl4.main\n"
 "Report-Msgid-Bugs-To: https://gitlab.xfce.org/\n"
-"POT-Creation-Date: 2026-07-30 13:05+0200\n"
+"POT-Creation-Date: 2026-12-10 13:05+0100\n"
 "PO-Revision-Date: 2026-06-22 12:46+0000\n"
 "Last-Translator: 玉堂白鹤 <yjwork@qq.com>, 2026\n"
 "Language-Team: Chinese (China) (https://app.transifex.com/xfce/teams/16840/zh_CN/)\n"
@@ -30,98 +30,110 @@ msgstr "Xfce 会话 (Wayland)"
 msgid "The Xfce Desktop Environment, Wayland Edition"
 msgstr "Xfce 桌面环境，Wayland 版"
 
-#: src/core/shell/mod.rs:704
+#: src/core/drawing/session_lock.rs:247
+msgid ""
+"The session lock application has crashed. To unlock your session, from a "
+"different terminal, run:"
+msgstr "会话锁定应用程序已崩溃。要解锁会话,请从另一个终端运行:"
+
+#: src/core/drawing/session_lock.rs:249
+msgid ""
+"The session lock application has crashed. Your session is now permanently "
+"locked."
+msgstr "会话锁定应用程序已崩溃。您的会话现在已永久锁定。"
+
+#: src/core/shell/mod.rs:705
 msgid "Application Unresponsive"
 msgstr "应用程序无响应"
 
-#: src/core/shell/mod.rs:706
+#: src/core/shell/mod.rs:707
 msgid "Do you want to terminate the application?"
 msgstr "您要终止应用程序吗？"
 
-#: src/core/shell/mod.rs:708
+#: src/core/shell/mod.rs:710
 msgid "No"
 msgstr "不"
 
-#: src/core/shell/mod.rs:710
+#: src/core/shell/mod.rs:712
 msgid "Terminate"
 msgstr "终止"
 
-#: src/ui/window_menu.rs:101
+#: src/ui/window_menu.rs:103
 msgid "Ma_ximize"
 msgstr "最大化(_X)"
 
-#: src/ui/window_menu.rs:102
+#: src/ui/window_menu.rs:104
 msgid "Unma_ximize"
 msgstr "取消最大化(_X)"
 
-#: src/ui/window_menu.rs:111
+#: src/ui/window_menu.rs:117
 msgid "Mi_nimize"
 msgstr "最小化(_N)"
 
-#: src/ui/window_menu.rs:119
+#: src/ui/window_menu.rs:129
 msgid "Minimize _Other Windows"
 msgstr "最小化其它窗口(_O)"
 
-#: src/ui/window_menu.rs:126
+#: src/ui/window_menu.rs:140
 msgid "_Move"
 msgstr "移动(_M)"
 
-#: src/ui/window_menu.rs:134
+#: src/ui/window_menu.rs:152
 msgid "_Resize"
 msgstr "改变大小(_R)"
 
-#: src/ui/window_menu.rs:144
+#: src/ui/window_menu.rs:166
 msgid "Always on _Top"
 msgstr "总是置顶(_T)"
 
-#: src/ui/window_menu.rs:154
+#: src/ui/window_menu.rs:182
 msgid "_Same as Other Windows"
 msgstr "与其它窗口相同(_S)"
 
-#: src/ui/window_menu.rs:163
+#: src/ui/window_menu.rs:197
 msgid "Always _Below Other Windows"
 msgstr "总是在其它窗口下(_B)"
 
-#: src/ui/window_menu.rs:175
+#: src/ui/window_menu.rs:215
 msgid "Roll Window Up"
 msgstr "向上收起窗口"
 
-#: src/ui/window_menu.rs:176
+#: src/ui/window_menu.rs:216
 msgid "Roll Window Down"
 msgstr "向下展开窗口"
 
-#: src/ui/window_menu.rs:185
+#: src/ui/window_menu.rs:239
 msgid "_Fullscreen"
 msgstr "全屏(_F)"
 
-#: src/ui/window_menu.rs:186
+#: src/ui/window_menu.rs:240
 msgid "Un_fullscreen"
 msgstr "退出全屏(_F)"
 
-#: src/ui/window_menu.rs:197
+#: src/ui/window_menu.rs:255
 msgid "Always on _Visible Workspace"
 msgstr "总是在可见工作区上(_V)"
 
-#: src/ui/window_menu.rs:205
+#: src/ui/window_menu.rs:267
 msgid "Move to Another _Workspace"
 msgstr "移至另一工作区(_W)"
 
-#: src/ui/window_menu.rs:228
+#: src/ui/window_menu.rs:293
 msgid "Monitor Left"
 msgstr "左侧显示器"
 
-#: src/ui/window_menu.rs:229
+#: src/ui/window_menu.rs:294
 msgid "Monitor Right"
 msgstr "右侧显示器"
 
-#: src/ui/window_menu.rs:230
+#: src/ui/window_menu.rs:295
 msgid "Monitor Up"
 msgstr "上方显示器"
 
-#: src/ui/window_menu.rs:231
+#: src/ui/window_menu.rs:296
 msgid "Monitor Down"
 msgstr "下方显示器"
 
-#: src/ui/window_menu.rs:253
+#: src/ui/window_menu.rs:322
 msgid "_Close"
 msgstr "关闭(_C)"
