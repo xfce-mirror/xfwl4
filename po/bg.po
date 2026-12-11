@@ -12,7 +12,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: xfwl4.main\n"
 "Report-Msgid-Bugs-To: https://gitlab.xfce.org/\n"
-"POT-Creation-Date: 2026-07-30 13:05+0200\n"
+"POT-Creation-Date: 2026-12-10 13:05+0100\n"
 "PO-Revision-Date: 2026-06-22 12:46+0000\n"
 "Last-Translator: Kiril Kirilov <cybercop_montana@abv.bg>, 2026\n"
 "Language-Team: Bulgarian (https://app.transifex.com/xfce/teams/16840/bg/)\n"
@@ -30,98 +30,114 @@ msgstr "Xfce сесия (Wayland)"
 msgid "The Xfce Desktop Environment, Wayland Edition"
 msgstr "Xfce десктоп, Wayland издание"
 
-#: src/core/shell/mod.rs:704
+#: src/core/drawing/session_lock.rs:247
+msgid ""
+"The session lock application has crashed. To unlock your session, from a "
+"different terminal, run:"
+msgstr ""
+"Приложението за заключване на сесията е блокирало. За да отключите сесията "
+"си, изпълнете следното от друг терминал:"
+
+#: src/core/drawing/session_lock.rs:249
+msgid ""
+"The session lock application has crashed. Your session is now permanently "
+"locked."
+msgstr ""
+"Приложението за заключване на сесията блокира. Сесията ви вече е окончателно"
+" заключена."
+
+#: src/core/shell/mod.rs:705
 msgid "Application Unresponsive"
 msgstr "Приложението не реагира"
 
-#: src/core/shell/mod.rs:706
+#: src/core/shell/mod.rs:707
 msgid "Do you want to terminate the application?"
 msgstr "Искате ли да прекратите работата на приложението?"
 
-#: src/core/shell/mod.rs:708
+#: src/core/shell/mod.rs:710
 msgid "No"
 msgstr "Не"
 
-#: src/core/shell/mod.rs:710
+#: src/core/shell/mod.rs:712
 msgid "Terminate"
 msgstr "Прекратяване"
 
-#: src/ui/window_menu.rs:101
+#: src/ui/window_menu.rs:103
 msgid "Ma_ximize"
 msgstr "Максимизиране"
 
-#: src/ui/window_menu.rs:102
+#: src/ui/window_menu.rs:104
 msgid "Unma_ximize"
 msgstr "Демаксимизиране"
 
-#: src/ui/window_menu.rs:111
+#: src/ui/window_menu.rs:117
 msgid "Mi_nimize"
 msgstr "Минимизиране"
 
-#: src/ui/window_menu.rs:119
+#: src/ui/window_menu.rs:129
 msgid "Minimize _Other Windows"
 msgstr "Минимизиране на _другите прозорци"
 
-#: src/ui/window_menu.rs:126
+#: src/ui/window_menu.rs:140
 msgid "_Move"
 msgstr "Преместване"
 
-#: src/ui/window_menu.rs:134
+#: src/ui/window_menu.rs:152
 msgid "_Resize"
 msgstr "Преоразмеряване"
 
-#: src/ui/window_menu.rs:144
+#: src/ui/window_menu.rs:166
 msgid "Always on _Top"
 msgstr "Винаги отгоре"
 
-#: src/ui/window_menu.rs:154
+#: src/ui/window_menu.rs:182
 msgid "_Same as Other Windows"
 msgstr "Като другите прозорци"
 
-#: src/ui/window_menu.rs:163
+#: src/ui/window_menu.rs:197
 msgid "Always _Below Other Windows"
 msgstr "Винаги под другите прозорци"
 
-#: src/ui/window_menu.rs:175
+#: src/ui/window_menu.rs:215
 msgid "Roll Window Up"
 msgstr "Завърти прозореца нагоре"
 
-#: src/ui/window_menu.rs:176
+#: src/ui/window_menu.rs:216
 msgid "Roll Window Down"
 msgstr "Завърти прозореца надолу"
 
-#: src/ui/window_menu.rs:185
+#: src/ui/window_menu.rs:239
 msgid "_Fullscreen"
 msgstr "Цял екран"
 
-#: src/ui/window_menu.rs:186
+#: src/ui/window_menu.rs:240
 msgid "Un_fullscreen"
 msgstr "Излизане от цял екран"
 
-#: src/ui/window_menu.rs:197
+#: src/ui/window_menu.rs:255
 msgid "Always on _Visible Workspace"
 msgstr "Винаги на видимото работно място"
 
-#: src/ui/window_menu.rs:205
+#: src/ui/window_menu.rs:267
 msgid "Move to Another _Workspace"
 msgstr "Премести на друго работно място"
 
-#: src/ui/window_menu.rs:228
+#: src/ui/window_menu.rs:293
 msgid "Monitor Left"
 msgstr "Монитор отляво"
 
-#: src/ui/window_menu.rs:229
+#: src/ui/window_menu.rs:294
 msgid "Monitor Right"
 msgstr "Монитор отдясно"
 
-#: src/ui/window_menu.rs:230
+#: src/ui/window_menu.rs:295
 msgid "Monitor Up"
 msgstr "Монитор отгоре"
 
-#: src/ui/window_menu.rs:231
+#: src/ui/window_menu.rs:296
 msgid "Monitor Down"
 msgstr "Монитор отдолу"
 
-#: src/ui/window_menu.rs:253
+#: src/ui/window_menu.rs:322
 msgid "_Close"
 msgstr "Затваряне"
