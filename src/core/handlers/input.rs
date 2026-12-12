@@ -132,8 +132,9 @@ impl<BackendData: Backend> PointerConstraintsHandler for Xfwl4State<BackendData>
         let hint = if matches!(constraint_remove, ConstraintRemove::Destroyed(_))
             && let Some((hint_surface, hint_location)) = self.core.cursor_state.pointer_constraint_cursor_hint()
             && let Some(window) = self.core.workspace_manager.active_workspace().window_for_surface(hint_surface)
+            && let Some(geom) = self.core.workspace_manager.window_geometry(&window)
         {
-            Some(window.geometry().loc.to_f64() + *hint_location)
+            Some(geom.loc.to_f64() + *hint_location)
         } else {
             None
         };
