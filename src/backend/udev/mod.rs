@@ -424,6 +424,7 @@ pub fn init(config: UdevConfig) -> anyhow::Result<(EventLoop<'static, Xfwl4State
             SessionEvent::PauseSession => {
                 libinput_context.suspend();
                 info!("pausing session");
+                state.release_all_keys();
 
                 for drm_node_data in state.backend.drm_nodes.values_mut() {
                     drm_node_data.drm_output_manager.pause();

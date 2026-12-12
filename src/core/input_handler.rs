@@ -1835,9 +1835,9 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             .cloned()
     }
 
-    #[cfg(any(feature = "winit", feature = "x11"))]
     pub(crate) fn release_all_keys(&mut self) {
         self.core.input_state.stop_key_repeat();
+        self.core.shortcuts_state.clear_suppressed_keys();
         let keyboard = self.core.seat.get_keyboard().unwrap();
         let time = self.core.now_input();
         for keycode in keyboard.pressed_keys() {

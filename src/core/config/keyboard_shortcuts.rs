@@ -63,6 +63,10 @@ impl ShortcutsState {
     pub fn unsuppress_key(&mut self, keysym: Keysym) -> bool {
         self.suppressed_keys.remove(&keysym)
     }
+
+    pub fn clear_suppressed_keys(&mut self) {
+        self.suppressed_keys.clear();
+    }
 }
 
 impl Default for ShortcutsState {
