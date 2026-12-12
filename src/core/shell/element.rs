@@ -175,7 +175,8 @@ impl WindowElement {
     ) -> Option<(PointerFocusTarget, Point<i32, Logical>)> {
         let decorations = self.decorations();
 
-        if let Some(window_decorations) = &decorations
+        if window_type.contains(WindowSurfaceType::TOPLEVEL)
+            && let Some(window_decorations) = &decorations
             && window_decorations.point_is_in_decorations(location, scale)
         {
             Some((PointerFocusTarget::SSD(SSD(self.clone())), Point::default()))
