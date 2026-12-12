@@ -455,6 +455,7 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
     fn unset(&mut self, data: &mut Xfwl4State<BackendData>) {
         data.core.cycling_state.set_grab_active(TabwinGrab::Keyboard, false);
         data.clear_tabwin_grabs();
+        data.resend_keyboard_modifiers();
 
         if !self.buffered_keystrokes.is_empty() {
             let buffered_keystrokes = std::mem::take(&mut self.buffered_keystrokes);

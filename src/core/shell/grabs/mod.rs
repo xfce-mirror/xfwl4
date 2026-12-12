@@ -237,6 +237,12 @@ fn install_companion_pointer_move_grab<BackendData: Backend + 'static>(
 }
 
 impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
+    fn resend_keyboard_modifiers(&mut self) {
+        if let Some(keyboard) = self.core.seat.get_keyboard() {
+            keyboard.advertise_modifier_state(self);
+        }
+    }
+
     fn restore_window_for_move(&mut self, window: &WindowElement, start_location: Point<f64, Logical>) -> Option<Point<i32, Logical>> {
         let is_maximized = window.maximized();
         let is_tiled = window.tile_mode().is_some();

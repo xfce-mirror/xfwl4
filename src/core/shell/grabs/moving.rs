@@ -753,6 +753,7 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for K
     }
 
     fn unset(&mut self, data: &mut Xfwl4State<BackendData>) {
+        data.resend_keyboard_modifiers();
         let mut state = self.state.lock().unwrap();
         if !state.finished {
             finish_move_cleanup(&mut state, data);
