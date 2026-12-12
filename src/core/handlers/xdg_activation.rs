@@ -56,7 +56,7 @@ use smithay::{
 use crate::{
     backend::Backend,
     core::{
-        config::{ActivateAction, Xfwl4Config},
+        config::Xfwl4Config,
         focus::KeyboardFocusTarget,
         shell::WindowElement,
         state::{Xfwl4Core, Xfwl4State},
@@ -132,7 +132,7 @@ impl<BackendData: Backend> XdgActivationHandler for Xfwl4State<BackendData> {
             if has_valid_activation::<BackendData>(&self.core.config, &window, &token_data) {
                 let raise_on_focus = self.core.config.raise_on_focus();
                 let seat = token_data.serial.and_then(|(_, seat)| Seat::from_resource(&seat));
-                self.activate_window(&window, raise_on_focus, ActivateAction::Switch, seat);
+                self.activate_window(&window, raise_on_focus, self.core.config.activate_action(), seat);
             } else {
                 if let Some(topmost_window) = workspace.visible_windows().last().cloned() {
                     workspace.lower_window_below(&window, &topmost_window);
