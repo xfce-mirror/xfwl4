@@ -23,7 +23,6 @@ cairo = { package = "cairo-rs", version = "0.22" }
 calloop = { version = "0.14", features = ["executor"] }
 clap = { version = "4.5.54", features = ["derive"] }
 fps_ticker = "1.0.0"
-freedesktop-icons = "0.4.0"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 gdbus-codegen-macros = "0.1.2"
 gdk-pixbuf = "0.22"

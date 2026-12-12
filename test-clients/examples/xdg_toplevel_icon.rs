@@ -73,6 +73,35 @@ impl XdgToplevelIconExample {
     }
 }
 
+fn synthetic_icon(size: u32) -> gdk_pixbuf::Pixbuf {
+    let mut pixels = vec![0u8; (size * size * 4) as usize];
+    let center = (size / 2) as i32;
+    let radius = center - 2;
+
+    for y in 0..size as i32 {
+        for x in 0..size as i32 {
+            let (dx, dy) = (x - center, y - center);
+            if dx * dx + dy * dy <= radius * radius {
+                let light = (x / 16 + y / 16) % 2 == 0;
+                let (r, g, b) = if light { (255, 128, 0) } else { (80, 80, 200) };
+                let offset = ((y as u32 * size + x as u32) * 4) as usize;
+                pixels[offset..offset + 4].copy_from_slice(&[r, g, b, 255]);
+            }
+        }
+    }
+
+    let bytes = gdk_pixbuf::glib::Bytes::from_owned(pixels);
+    gdk_pixbuf::Pixbuf::from_bytes(
+        &bytes,
+        gdk_pixbuf::Colorspace::Rgb,
+        true,
+        8,
+        size as i32,
+        size as i32,
+        (size * 4) as i32,
+    )
+}
+
 fn main() {
     let use_buffer = std::env::args().nth(1).is_some_and(|arg| arg == "--use-buffer");
 
@@ -91,19 +120,7 @@ fn main() {
     let _icon_buffer = if use_buffer {
         eprintln!("drawing icon into buffer");
 
-        let path = freedesktop_icons::lookup("video-display")
-            .with_size(256)
-            .with_scale(2)
-            .with_theme("elementary-xfce-hidpi")
-            .find()
-            .unwrap();
-        eprintln!("will load icon from {}", path.display());
-        let pixbuf = gdk_pixbuf::Pixbuf::from_file_at_scale(path, 256, 256, true).unwrap();
-        let pixbuf = if !pixbuf.has_alpha() {
-            pixbuf.add_alpha(true, 255, 255, 255).unwrap()
-        } else {
-            pixbuf
-        };
+        let pixbuf = synthetic_icon(256);
 
         let (buffer, canvas) = pool
             .create_buffer(pixbuf.width(), pixbuf.height(), pixbuf.width() * 4, wl_shm::Format::Abgr8888)
