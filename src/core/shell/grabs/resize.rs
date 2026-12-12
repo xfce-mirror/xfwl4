@@ -73,11 +73,10 @@ use crate::{
         focus::PointerFocusTarget,
         shell::{
             SurfaceData, WindowElement,
-            grabs::common::{MoveResizeAction, keyboard_move_resize_get_action, keysyms_for_keycode},
+            grabs::common::{MoveResizeAction, keyboard_move_resize_get_action},
         },
         snap,
         state::Xfwl4State,
-        util::KeyRepeat,
     },
 };
 
@@ -1082,7 +1081,124 @@ impl<BackendData: Backend> TouchGrab<Xfwl4State<BackendData>> for TouchResizeSur
 pub struct KeyboardResizeSurfaceGrab<BackendData: Backend + 'static> {
     pub(super) start_data: KeyboardGrabStartData<Xfwl4State<BackendData>>,
     pub(super) state: Arc<Mutex<SharedResizeState>>,
-    pub(super) key_repeat: KeyRepeat,
+}
+
+impl<BackendData: Backend + 'static> KeyboardResizeSurfaceGrab<BackendData> {
+    fn keyboard_action(
+        &self,
+        data: &mut Xfwl4State<BackendData>,
+        handle: &KeyboardInnerHandle<'_, Xfwl4State<BackendData>>,
+        keycode: Keycode,
+        key_state: KeyState,
+    ) -> Option<MoveResizeAction> {
+        if self.state.lock().unwrap().finished {
+            None
+        } else {
+            keyboard_move_resize_get_action(data, handle, keycode, key_state)
+        }
+    }
+
+    fn handle_action(
+        &mut self,
+        data: &mut Xfwl4State<BackendData>,
+        handle: &mut KeyboardInnerHandle<'_, Xfwl4State<BackendData>>,
+        action: MoveResizeAction,
+        serial: Serial,
+    ) {
+        let (edges, window) = {
+            let shared = self.state.lock().unwrap();
+            (shared.edges, shared.window.clone())
+        };
+        let hints = window.size_increment_hints(data);
+        let key_step = |inc: f64| {
+            if inc < KEY_RESIZE_BASE as f64 {
+                (KEY_RESIZE_BASE as f64 / inc).floor() * inc
+            } else {
+                inc
+            }
+        };
+        let step_w = key_step(hints.increment.w);
+        let step_h = key_step(hints.increment.h);
+
+        match action {
+            MoveResizeAction::Left | MoveResizeAction::Right | MoveResizeAction::Up | MoveResizeAction::Down => {
+                let pointer_delta: Option<Point<f64, Logical>> = match (action, edges) {
+                    (MoveResizeAction::Left, ResizeEdge::LEFT | ResizeEdge::RIGHT) => Some((-step_w, 0.0).into()),
+                    (MoveResizeAction::Right, ResizeEdge::LEFT | ResizeEdge::RIGHT) => Some((step_w, 0.0).into()),
+                    (MoveResizeAction::Up, ResizeEdge::TOP | ResizeEdge::BOTTOM) => Some((0.0, -step_h).into()),
+                    (MoveResizeAction::Down, ResizeEdge::TOP | ResizeEdge::BOTTOM) => Some((0.0, step_h).into()),
+                    (MoveResizeAction::Left, _) => {
+                        handle_keyboard_resize_edge_change(&self.state, data, ResizeEdge::LEFT);
+                        None
+                    }
+                    (MoveResizeAction::Right, _) => {
+                        handle_keyboard_resize_edge_change(&self.state, data, ResizeEdge::RIGHT);
+                        None
+                    }
+                    (MoveResizeAction::Up, _) => {
+                        handle_keyboard_resize_edge_change(&self.state, data, ResizeEdge::TOP);
+                        None
+                    }
+                    (MoveResizeAction::Down, _) => {
+                        handle_keyboard_resize_edge_change(&self.state, data, ResizeEdge::BOTTOM);
+                        None
+                    }
+                    _ => unreachable!(),
+                };
+
+                if let Some(delta) = pointer_delta {
+                    let location = data.core.pointer.current_location() + delta;
+                    let time = data.core.now_input();
+                    data.warp_pointer(location, None, SERIAL_COUNTER.next_serial(), time);
+                }
+            }
+
+            MoveResizeAction::Finish => {
+                let (window, edges, initial_loc, initial_size, last_size) = {
+                    let mut state = self.state.lock().unwrap();
+                    finish_resize_cleanup(&mut state);
+                    (
+                        state.window.clone(),
+                        state.edges,
+                        state.initial_window_location,
+                        state.initial_window_size,
+                        state.last_window_size,
+                    )
+                };
+                if data.core.grab_state.wireframe().is_some() {
+                    finish_wireframe_resize(data, &window, edges, initial_loc, initial_size, last_size);
+                } else {
+                    finish_resize_op(data, &window, edges, initial_loc, initial_size, last_size);
+                }
+                handle.unset_grab(self, data, serial, true);
+                let pointer = data.core.pointer.clone();
+                pointer.unset_grab(data, serial, data.core.now_input());
+                if let Some(touch) = data.core.seat.clone().get_touch() {
+                    touch.unset_grab(data);
+                }
+            }
+
+            MoveResizeAction::Cancel => {
+                let (window, initial_loc, initial_size) = {
+                    let mut state = self.state.lock().unwrap();
+                    state.last_window_size = state.initial_window_size;
+                    finish_resize_cleanup(&mut state);
+                    (state.window.clone(), state.initial_window_location, state.initial_window_size)
+                };
+                if data.core.grab_state.wireframe().is_some() {
+                    data.core.grab_state.clear_wireframe();
+                } else {
+                    cancel_resize_op(data, &window, initial_loc, initial_size);
+                }
+                handle.unset_grab(self, data, serial, true);
+                let pointer = data.core.pointer.clone();
+                pointer.unset_grab(data, serial, data.core.now_input());
+                if let Some(touch) = data.core.seat.clone().get_touch() {
+                    touch.unset_grab(data);
+                }
+            }
+        }
+    }
 }
 
 impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for KeyboardResizeSurfaceGrab<BackendData> {
@@ -1096,120 +1212,21 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for K
         serial: Serial,
         _time: InputTime,
     ) {
-        {
-            let state = self.state.lock().unwrap();
-            if state.finished {
-                return;
-            }
+        if let Some(action) = self.keyboard_action(data, handle, keycode, key_state) {
+            self.handle_action(data, handle, action, serial);
         }
+    }
 
-        if let Some(action) = keyboard_move_resize_get_action(data, handle, keycode, key_state) {
-            let (edges, window) = {
-                let shared = self.state.lock().unwrap();
-                (shared.edges, shared.window.clone())
-            };
-            let hints = window.size_increment_hints(data);
-            let key_step = |inc: f64| {
-                if inc < KEY_RESIZE_BASE as f64 {
-                    (KEY_RESIZE_BASE as f64 / inc).floor() * inc
-                } else {
-                    inc
-                }
-            };
-            let step_w = key_step(hints.increment.w);
-            let step_h = key_step(hints.increment.h);
-
-            match action {
-                MoveResizeAction::Left | MoveResizeAction::Right | MoveResizeAction::Up | MoveResizeAction::Down => {
-                    let pointer_delta: Option<Point<f64, Logical>> = match (action, edges) {
-                        (MoveResizeAction::Left, ResizeEdge::LEFT | ResizeEdge::RIGHT) => Some((-step_w, 0.0).into()),
-                        (MoveResizeAction::Right, ResizeEdge::LEFT | ResizeEdge::RIGHT) => Some((step_w, 0.0).into()),
-                        (MoveResizeAction::Up, ResizeEdge::TOP | ResizeEdge::BOTTOM) => Some((0.0, -step_h).into()),
-                        (MoveResizeAction::Down, ResizeEdge::TOP | ResizeEdge::BOTTOM) => Some((0.0, step_h).into()),
-                        (MoveResizeAction::Left, _) => {
-                            handle_keyboard_resize_edge_change(&self.state, data, ResizeEdge::LEFT);
-                            None
-                        }
-                        (MoveResizeAction::Right, _) => {
-                            handle_keyboard_resize_edge_change(&self.state, data, ResizeEdge::RIGHT);
-                            None
-                        }
-                        (MoveResizeAction::Up, _) => {
-                            handle_keyboard_resize_edge_change(&self.state, data, ResizeEdge::TOP);
-                            None
-                        }
-                        (MoveResizeAction::Down, _) => {
-                            handle_keyboard_resize_edge_change(&self.state, data, ResizeEdge::BOTTOM);
-                            None
-                        }
-                        _ => unreachable!(),
-                    };
-
-                    if let Some(delta) = pointer_delta {
-                        let location = data.core.pointer.current_location() + delta;
-                        let time = data.core.now_input();
-                        data.warp_pointer(location, None, SERIAL_COUNTER.next_serial(), time);
-                    }
-                }
-
-                MoveResizeAction::Finish => {
-                    let (window, edges, initial_loc, initial_size, last_size) = {
-                        let mut state = self.state.lock().unwrap();
-                        finish_resize_cleanup(&mut state);
-                        (
-                            state.window.clone(),
-                            state.edges,
-                            state.initial_window_location,
-                            state.initial_window_size,
-                            state.last_window_size,
-                        )
-                    };
-                    if data.core.grab_state.wireframe().is_some() {
-                        finish_wireframe_resize(data, &window, edges, initial_loc, initial_size, last_size);
-                    } else {
-                        finish_resize_op(data, &window, edges, initial_loc, initial_size, last_size);
-                    }
-                    handle.unset_grab(self, data, serial, true);
-                    let pointer = data.core.pointer.clone();
-                    pointer.unset_grab(data, serial, data.core.now_input());
-                    if let Some(touch) = data.core.seat.clone().get_touch() {
-                        touch.unset_grab(data);
-                    }
-                }
-
-                MoveResizeAction::Cancel => {
-                    let (window, initial_loc, initial_size) = {
-                        let mut state = self.state.lock().unwrap();
-                        state.last_window_size = state.initial_window_size;
-                        finish_resize_cleanup(&mut state);
-                        (state.window.clone(), state.initial_window_location, state.initial_window_size)
-                    };
-                    if data.core.grab_state.wireframe().is_some() {
-                        data.core.grab_state.clear_wireframe();
-                    } else {
-                        cancel_resize_op(data, &window, initial_loc, initial_size);
-                    }
-                    handle.unset_grab(self, data, serial, true);
-                    let pointer = data.core.pointer.clone();
-                    pointer.unset_grab(data, serial, data.core.now_input());
-                    if let Some(touch) = data.core.seat.clone().get_touch() {
-                        touch.unset_grab(data);
-                    }
-                }
-            }
-        }
-
-        match key_state {
-            KeyState::Pressed => {
-                let (_, keysym, _) = keysyms_for_keycode(handle, keycode);
-                self.key_repeat.key_press(
-                    &data.core.loop_handle,
-                    &data.core.keyboard_config,
-                    keycode,
-                    keysym.is_modifier_key(),
-                );
-            }
-            KeyState::Released => self.key_repeat.key_release(&data.core.loop_handle, keycode),
+    fn input_repeat(
+        &mut self,
+        data: &mut Xfwl4State<BackendData>,
+        handle: &mut KeyboardInnerHandle<'_, Xfwl4State<BackendData>>,
+        keycode: Keycode,
+        serial: Serial,
+        _time: InputTime,
+    ) {
+        if let Some(action) = self.keyboard_action(data, handle, keycode, KeyState::Pressed) {
+            self.handle_action(data, handle, action, serial);
         }
     }
 
@@ -1223,7 +1240,6 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for K
     }
 
     fn unset(&mut self, data: &mut Xfwl4State<BackendData>) {
-        self.key_repeat.stop(&data.core.loop_handle);
         let mut state = self.state.lock().unwrap();
         if !state.finished {
             finish_resize_cleanup(&mut state);

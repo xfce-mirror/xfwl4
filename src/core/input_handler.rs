@@ -42,13 +42,13 @@
 
 use std::{ffi::OsString, ops::ControlFlow, process::Command, time::Duration};
 
-use calloop::RegistrationToken;
+use calloop::{LoopHandle, RegistrationToken};
 use gtk::gdk::ModifierType;
 use smithay::{
     backend::input::{ButtonState, InputTime, KeyState, ProximityState, Switch, SwitchState, TabletToolTipState, TouchSlot},
     desktop::{LayerMap, LayerSurface, WindowSurfaceType, find_popup_root_surface, layer_map_for_output},
     input::{
-        keyboard::{FilterResult, KeyboardHandle, KeyboardSource, Keycode, Keysym, keysyms as xkb},
+        keyboard::{FilterResult, KeyboardHandle, KeyboardSource, Keycode, Keysym, keysyms as xkb, repeat::KeyRepeat},
         pointer::{
             AxisFrame, ButtonEvent, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent, GesturePinchEndEvent,
             GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent,
@@ -93,7 +93,7 @@ use crate::{
     },
 };
 
-pub struct InputState {
+pub struct InputState<BackendData: Backend + 'static> {
     pointer_window: Option<WindowElement>,
     pointer_window_needs_focus: bool,
     pointer_focus_dirty: bool,
@@ -103,6 +103,7 @@ pub struct InputState {
     easy_key_double_click_state: DoubleClickState,
     last_user_interaction: Time<Monotonic>,
     virtual_keyboard_keymap_active: bool,
+    key_repeat: KeyRepeat<Xfwl4State<BackendData>>,
 }
 
 #[derive(Default)]
@@ -131,21 +132,8 @@ pub enum ShortcutScope {
     ReservedOnly,
 }
 
-impl InputState {
-    pub(in crate::core) fn is_pointer_window(&self, window: &WindowElement) -> bool {
-        self.pointer_window.as_ref() == Some(window)
-    }
-
-    // Whether the user has touched anything since `when`, which is a window's own last interaction
-    // time; a window that has never been interacted with can never be the most recent one.
-    #[cfg(feature = "xwayland")]
-    pub(in crate::core) fn user_interacted_since(&self, when: Option<Time<Monotonic>>) -> bool {
-        when.is_none_or(|when| when < self.last_user_interaction)
-    }
-}
-
-impl Default for InputState {
-    fn default() -> Self {
+impl<BackendData: Backend + 'static> InputState<BackendData> {
+    pub(in crate::core) fn new(loop_handle: LoopHandle<'static, Xfwl4State<BackendData>>) -> Self {
         Self {
             pointer_window: None,
             pointer_window_needs_focus: false,
@@ -156,7 +144,39 @@ impl Default for InputState {
             easy_key_double_click_state: DoubleClickState::default(),
             last_user_interaction: Time::from(Duration::ZERO),
             virtual_keyboard_keymap_active: false,
+            key_repeat: KeyRepeat::new(loop_handle),
         }
+    }
+
+    pub(in crate::core) fn drive_key_repeat(
+        &mut self,
+        keyboard: &KeyboardHandle<Xfwl4State<BackendData>>,
+        keycode: Keycode,
+        state: KeyState,
+        time: InputTime,
+    ) {
+        let repeat_keyboard = keyboard.clone();
+        self.key_repeat
+            .key_event(keyboard, keycode, state, time, move |state, keycode, time| {
+                repeat_keyboard.input_repeat::<(), _>(state, keycode, SERIAL_COUNTER.next_serial(), time, |_, _, _| {
+                    FilterResult::<()>::Forward
+                });
+            });
+    }
+
+    pub(in crate::core) fn stop_key_repeat(&mut self) {
+        self.key_repeat.stop();
+    }
+
+    pub(in crate::core) fn is_pointer_window(&self, window: &WindowElement) -> bool {
+        self.pointer_window.as_ref() == Some(window)
+    }
+
+    // Whether the user has touched anything since `when`, which is a window's own last interaction
+    // time; a window that has never been interacted with can never be the most recent one.
+    #[cfg(feature = "xwayland")]
+    pub(in crate::core) fn user_interacted_since(&self, when: Option<Time<Monotonic>>) -> bool {
+        when.is_none_or(|when| when < self.last_user_interaction)
     }
 }
 
@@ -876,22 +896,28 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             state.gdk_modifier_mask()
         });
 
-        let action = keyboard
-            .input_from_source(source, self, keycode, state, serial, time, |data, modifiers, handle| {
-                let keysym = handle.modified_sym();
-                let raw_keysym = handle.raw_latin_sym_or_raw_current_sym();
+        let pressed_before = keyboard.pressed_keys().contains(&keycode);
+        let intercepted = keyboard.input_from_source(source, self, keycode, state, serial, time, |data, modifiers, handle| {
+            let keysym = handle.modified_sym();
+            let raw_keysym = handle.raw_latin_sym_or_raw_current_sym();
 
-                tracing::trace!(
-                    ?state,
-                    mods = ?modifiers,
-                    keysym = ::xkbcommon::xkb::keysym_get_name(keysym),
-                    "keysym"
-                );
+            tracing::trace!(
+                ?state,
+                mods = ?modifiers,
+                keysym = ::xkbcommon::xkb::keysym_get_name(keysym),
+                "keysym"
+            );
 
-                data.resolve_key_action(state, keycode, keysym, raw_keysym, modifier_mask, scope)
-                    .map_or(FilterResult::Forward, FilterResult::Intercept)
-            })
-            .unwrap_or(KeyAction::None);
+            data.resolve_key_action(state, keycode, keysym, raw_keysym, modifier_mask, scope)
+                .map_or(FilterResult::Forward, FilterResult::Intercept)
+        });
+        let pressed_after = keyboard.pressed_keys().contains(&keycode);
+
+        if intercepted.is_none() && pressed_before != pressed_after {
+            self.core.input_state.drive_key_repeat(&keyboard, keycode, state, time);
+        }
+
+        let action = intercepted.unwrap_or(KeyAction::None);
 
         if matches!(action, KeyAction::None)
             && let Some(KeyboardFocusTarget::Window(window)) = self.core.current_keyboard_focus()
@@ -1811,6 +1837,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
 
     #[cfg(any(feature = "winit", feature = "x11"))]
     pub(crate) fn release_all_keys(&mut self) {
+        self.core.input_state.stop_key_repeat();
         let keyboard = self.core.seat.get_keyboard().unwrap();
         let time = self.core.now_input();
         for keycode in keyboard.pressed_keys() {

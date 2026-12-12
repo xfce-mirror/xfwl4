@@ -44,7 +44,7 @@ use crate::{
         input_handler::ShortcutScope,
         shell::{WindowElement, grabs::common::keysyms_for_keycode},
         state::Xfwl4State,
-        util::{KeyRepeat, ScrollAccumulator},
+        util::ScrollAccumulator,
     },
     protocols::xfwl4_compositor_ui::proto::xfwl4_ui_tabwin_v1::{CloseReason, NavigateAction},
 };
@@ -66,7 +66,6 @@ struct TabwinTouchGrab<BackendData: Backend + 'static> {
 struct TabwinKeyboardGrab<BackendData: Backend + 'static> {
     start_data: KeyboardGrabStartData<Xfwl4State<BackendData>>,
     buffered_keystrokes: Vec<Keystroke>,
-    key_repeat: KeyRepeat,
 }
 
 struct Keystroke {
@@ -334,6 +333,63 @@ impl<BackendData: Backend + 'static> TouchGrab<Xfwl4State<BackendData>> for Tabw
     }
 }
 
+impl<BackendData: Backend + 'static> TabwinKeyboardGrab<BackendData> {
+    fn navigate(
+        &mut self,
+        data: &mut Xfwl4State<BackendData>,
+        handle: &mut KeyboardInnerHandle<'_, Xfwl4State<BackendData>>,
+        modifier_mask: ModifierType,
+        keysym: Keysym,
+        raw_keysym: Option<Keysym>,
+        serial: Serial,
+    ) {
+        let next_key = data.core.shortcuts_state.wm_shortcut_key_for(WmShortcutAction::CycleWindows);
+        let prev_key = data.core.shortcuts_state.wm_shortcut_key_for(WmShortcutAction::CycleReverseWindows);
+        let next_prev_modifiers =
+            next_key.map_or(ModifierType::empty(), |key| key.modifiers) | prev_key.map_or(ModifierType::empty(), |key| key.modifiers);
+
+        let resolve_action = |modifier_mask| {
+            data.resolve_configured_wm_shortcut_action(modifier_mask, keysym)
+                .or_else(|| raw_keysym.and_then(|keysym| data.resolve_configured_wm_shortcut_action(modifier_mask, keysym)))
+        };
+
+        let action = resolve_action(modifier_mask).filter(|action| {
+            matches!(
+                action,
+                WmShortcutAction::CycleWindows
+                    | WmShortcutAction::CycleReverseWindows
+                    | WmShortcutAction::Up
+                    | WmShortcutAction::Down
+                    | WmShortcutAction::Left
+                    | WmShortcutAction::Right
+                    | WmShortcutAction::Cancel
+            )
+        });
+        let action_without_next_prev = resolve_action(modifier_mask & !next_prev_modifiers);
+
+        let navigate_action = match action.or(action_without_next_prev) {
+            Some(WmShortcutAction::CycleWindows) => Some(NavigateAction::Next),
+            Some(WmShortcutAction::CycleReverseWindows) => Some(NavigateAction::Prev),
+            Some(WmShortcutAction::Up) => Some(NavigateAction::Up),
+            Some(WmShortcutAction::Down) => Some(NavigateAction::Down),
+            Some(WmShortcutAction::Left) => Some(NavigateAction::Left),
+            Some(WmShortcutAction::Right) => Some(NavigateAction::Right),
+            Some(WmShortcutAction::Cancel) => {
+                // Unset the keyboard grab ourselves so we don't deadlock.
+                data.core.cycling_state.set_grab_active(TabwinGrab::Keyboard, false);
+                data.finish_cycling(CloseReason::Cancelled);
+                handle.unset_grab(self, data, serial, true);
+                None
+            }
+            _ => None,
+        };
+
+        if let Some(navigate_action) = navigate_action {
+            data.core.compositor_ui_state.tabwin_navigate(navigate_action);
+        }
+    }
+}
+
 impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for TabwinKeyboardGrab<BackendData> {
     fn set_focus(
         &mut self,
@@ -367,76 +423,36 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
                 modifier_mask,
                 mods_changed: modifiers.is_some(),
             });
+        } else if state == KeyState::Pressed {
+            self.navigate(data, handle, modifier_mask, keysym, raw_keysym, serial);
         } else {
             let next_key = data.core.shortcuts_state.wm_shortcut_key_for(WmShortcutAction::CycleWindows);
             let prev_key = data.core.shortcuts_state.wm_shortcut_key_for(WmShortcutAction::CycleReverseWindows);
             let next_prev_modifiers =
                 next_key.map_or(ModifierType::empty(), |key| key.modifiers) | prev_key.map_or(ModifierType::empty(), |key| key.modifiers);
 
-            match state {
-                KeyState::Pressed => {
-                    let resolve_action = |modifier_mask| {
-                        data.resolve_configured_wm_shortcut_action(modifier_mask, keysym)
-                            .or_else(|| raw_keysym.and_then(|keysym| data.resolve_configured_wm_shortcut_action(modifier_mask, keysym)))
-                    };
-
-                    let action = resolve_action(modifier_mask).filter(|action| {
-                        matches!(
-                            action,
-                            WmShortcutAction::CycleWindows
-                                | WmShortcutAction::CycleReverseWindows
-                                | WmShortcutAction::Up
-                                | WmShortcutAction::Down
-                                | WmShortcutAction::Left
-                                | WmShortcutAction::Right
-                                | WmShortcutAction::Cancel
-                        )
-                    });
-                    let action_without_next_prev = resolve_action(modifier_mask & !next_prev_modifiers);
-
-                    let navigate_action = match action.or(action_without_next_prev) {
-                        Some(WmShortcutAction::CycleWindows) => Some(NavigateAction::Next),
-                        Some(WmShortcutAction::CycleReverseWindows) => Some(NavigateAction::Prev),
-                        Some(WmShortcutAction::Up) => Some(NavigateAction::Up),
-                        Some(WmShortcutAction::Down) => Some(NavigateAction::Down),
-                        Some(WmShortcutAction::Left) => Some(NavigateAction::Left),
-                        Some(WmShortcutAction::Right) => Some(NavigateAction::Right),
-                        Some(WmShortcutAction::Cancel) => {
-                            // Unset the keyboard grab ourselves so we don't deadlock.
-                            data.core.cycling_state.set_grab_active(TabwinGrab::Keyboard, false);
-                            data.finish_cycling(CloseReason::Cancelled);
-                            handle.unset_grab(self, data, serial, true);
-                            None
-                        }
-                        _ => None,
-                    };
-
-                    if let Some(navigate_action) = navigate_action {
-                        data.core.compositor_ui_state.tabwin_navigate(navigate_action);
-                    }
-
-                    self.key_repeat.key_press(
-                        &data.core.loop_handle,
-                        &data.core.keyboard_config,
-                        keycode,
-                        keysym.is_modifier_key(),
-                    );
-                }
-
-                KeyState::Released => {
-                    self.key_repeat.key_release(&data.core.loop_handle, keycode);
-
-                    let dismiss = (modifier_mask & !next_prev_modifiers) == modifier_mask;
-                    if dismiss {
-                        data.finish_cycling(CloseReason::Committed);
-                    }
-                }
+            let dismiss = (modifier_mask & !next_prev_modifiers) == modifier_mask;
+            if dismiss {
+                data.finish_cycling(CloseReason::Committed);
             }
         }
     }
 
+    fn input_repeat(
+        &mut self,
+        data: &mut Xfwl4State<BackendData>,
+        handle: &mut KeyboardInnerHandle<'_, Xfwl4State<BackendData>>,
+        keycode: Keycode,
+        serial: Serial,
+        _time: InputTime,
+    ) {
+        if data.core.cycling_state.cycling_phase() != CyclingPhase::Finishing {
+            let (modifier_mask, keysym, raw_keysym) = keysyms_for_keycode(handle, keycode);
+            self.navigate(data, handle, modifier_mask, keysym, raw_keysym, serial);
+        }
+    }
+
     fn unset(&mut self, data: &mut Xfwl4State<BackendData>) {
-        self.key_repeat.stop(&data.core.loop_handle);
         data.core.cycling_state.set_grab_active(TabwinGrab::Keyboard, false);
         data.clear_tabwin_grabs();
 
@@ -483,16 +499,15 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         if !self.core.cycling_state.grab_active(TabwinGrab::Keyboard)
             && let Some(keyboard) = seat.get_keyboard()
         {
-            let mut grab = TabwinKeyboardGrab {
+            let grab = TabwinKeyboardGrab {
                 start_data: keyboard.grab_start_data().unwrap_or_else(|| KeyboardGrabStartData { focus: None }),
                 buffered_keystrokes: Vec::new(),
-                key_repeat: KeyRepeat::default(),
             };
 
             if let Some((keysym, keycode)) = self.core.cycling_state.take_pending_cycle_key() {
                 self.core.shortcuts_state.unsuppress_key(keysym);
-                grab.key_repeat
-                    .key_press(&self.core.loop_handle, &self.core.keyboard_config, keycode, false);
+                let time = self.core.now_input();
+                self.core.input_state.drive_key_repeat(&keyboard, keycode, KeyState::Pressed, time);
             }
 
             keyboard.set_grab(self, grab, SERIAL_COUNTER.next_serial());

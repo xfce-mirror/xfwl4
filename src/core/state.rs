@@ -212,7 +212,7 @@ pub struct Xfwl4Core<BackendData: Backend + 'static> {
     // changes; drained once per event loop iteration by `refresh_and_flush_clients()`.
     render_dirty: Rc<Cell<bool>>,
 
-    pub(in crate::core) input_state: InputState,
+    pub(in crate::core) input_state: InputState<BackendData>,
     pub(in crate::core) grab_state: GrabState<BackendData>,
     pub(in crate::core) seat: Seat<Xfwl4State<BackendData>>,
     pub(in crate::core) pointer: PointerHandle<Xfwl4State<BackendData>>,
@@ -343,8 +343,10 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let pointer = seat.add_pointer();
 
         seat.add_keyboard(XkbConfig::default(), DEFAULT_KEY_REPEAT_DELAY, DEFAULT_KEY_REPEAT_RATE)
-            .expect("Failed to initialize the keyboard");
+            .expect("Failed to initialize the keyboard")
+            .set_compositor_side_repeat(true);
         let keyboard_config = KeyboardConfig::new(handle.clone());
+        let input_state = InputState::new(handle.clone());
 
         let keyboard_shortcuts_inhibit_state = KeyboardShortcutsInhibitState::new::<Self>(&dh);
 
@@ -492,7 +494,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
                 cursor_state,
 
-                input_state: InputState::default(),
+                input_state,
                 grab_state: GrabState::new(Rc::clone(&render_dirty)),
                 seat,
                 pointer,
