@@ -65,13 +65,13 @@ yaml_serde = "0.10"
 
 [workspace.dependencies.smithay]
 git = "https://github.com/smithay/smithay"
-rev = "91aa20ada14d650f7f44e4e6439facc188dbc184"
+rev = "71871342a0f2be10df835483c388ef4b3d82e0e5"
 default-features = false
 features = ["desktop", "wayland_frontend"]
 
 [workspace.dependencies.smithay-drm-extras]
 git = "https://github.com/smithay/smithay"
-rev = "91aa20ada14d650f7f44e4e6439facc188dbc184"
+rev = "71871342a0f2be10df835483c388ef4b3d82e0e5"
 
 [package]
 name = "xfwl4"
