@@ -75,8 +75,9 @@ use tracing::{error, info};
 
 use crate::{
     backend::{
-        Backend, DeviceCapabilities, KeyboardInputEvent, PointerInputEvent, SwitchInputEvent, TabletInputEvent, TabletToolAxisData,
-        TabletToolButtonData, TabletToolProximityData, TabletToolTipData, TouchInputEvent, TranslatedInput,
+        Backend, DeviceCapabilities, KeyboardInputEvent, PointerInputEvent, SwitchInputEvent, TabletInputEvent, TabletPadButtonData,
+        TabletPadRingData, TabletPadStripData, TabletToolAxisData, TabletToolButtonData, TabletToolProximityData, TabletToolTipData,
+        TouchInputEvent, TranslatedInput,
     },
     core::{
         config::{IGNORED_MODIFIERS, ShortcutKey, WmShortcutAction},
@@ -1545,6 +1546,21 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
         }
     }
 
+    pub(in crate::core) fn on_tablet_pad_button(&mut self, data: TabletPadButtonData) {
+        tracing::trace!(?data, "tablet pad button");
+        // TODO: smithay does not yet support wp_tablet_pad_v2
+    }
+
+    pub(in crate::core) fn on_tablet_pad_ring(&mut self, data: TabletPadRingData) {
+        tracing::trace!(?data, "tablet pad ring");
+        // TODO: smithay does not yet support wp_tablet_pad_v2
+    }
+
+    pub(in crate::core) fn on_tablet_pad_strip(&mut self, data: TabletPadStripData) {
+        tracing::trace!(?data, "tablet pad strip");
+        // TODO: smithay does not yet support wp_tablet_pad_v2
+    }
+
     pub(in crate::core) fn on_switch(&mut self, switch: Switch, state: SwitchState) {
         if switch == Switch::Lid {
             self.core.update_laptop_lid_state(match state {
@@ -1713,6 +1729,18 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             }
             TranslatedInput::Tablet(TabletInputEvent::ToolButton(data)) => {
                 self.on_tablet_tool_button(data);
+                KeyAction::None
+            }
+            TranslatedInput::Tablet(TabletInputEvent::PadButton(data)) => {
+                self.on_tablet_pad_button(data);
+                KeyAction::None
+            }
+            TranslatedInput::Tablet(TabletInputEvent::PadRing(data)) => {
+                self.on_tablet_pad_ring(data);
+                KeyAction::None
+            }
+            TranslatedInput::Tablet(TabletInputEvent::PadStrip(data)) => {
+                self.on_tablet_pad_strip(data);
                 KeyAction::None
             }
             TranslatedInput::Switch(SwitchInputEvent { switch, state }) => {

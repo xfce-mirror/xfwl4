@@ -44,7 +44,7 @@ use smithay::{
     backend::{
         input::{
             Axis, AxisSource, ButtonState, Event, InputBackend, InputTime, KeyState, PointerAxisEvent, ProximityState, Switch, SwitchState,
-            TabletToolDescriptor, TabletToolEvent, TabletToolTipState, TouchSlot,
+            TabletPadRingSource, TabletPadStripSource, TabletToolDescriptor, TabletToolEvent, TabletToolTipState, TouchSlot,
         },
         renderer::{
             Bind, ExportMem, ImportAll, ImportDma, ImportMem, Offscreen, Renderer, RendererSuper, Texture,
@@ -164,6 +164,9 @@ pub enum TabletInputEvent {
     ToolAxis(TabletToolAxisData),
     ToolTip(TabletToolTipData),
     ToolButton(TabletToolButtonData),
+    PadButton(TabletPadButtonData),
+    PadRing(TabletPadRingData),
+    PadStrip(TabletPadStripData),
 }
 
 pub struct TabletToolProximityData {
@@ -193,6 +196,35 @@ pub struct TabletToolButtonData {
     pub descriptor: TabletToolDescriptor,
     pub button: u32,
     pub state: ButtonState,
+    pub time: InputTime,
+}
+
+#[derive(Debug)]
+pub struct TabletPadButtonData {
+    pub descriptor: TabletDescriptor,
+    pub mode: u32,
+    pub button: u32,
+    pub state: ButtonState,
+    pub time: InputTime,
+}
+
+#[derive(Debug)]
+pub struct TabletPadRingData {
+    pub descriptor: TabletDescriptor,
+    pub mode: u32,
+    pub number: u32,
+    pub position: Option<f64>,
+    pub source: TabletPadRingSource,
+    pub time: InputTime,
+}
+
+#[derive(Debug)]
+pub struct TabletPadStripData {
+    pub descriptor: TabletDescriptor,
+    pub mode: u32,
+    pub number: u32,
+    pub position: Option<f64>,
+    pub source: TabletPadStripSource,
     pub time: InputTime,
 }
 

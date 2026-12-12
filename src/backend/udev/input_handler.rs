@@ -44,8 +44,9 @@ use smithay::{
     backend::{
         input::{
             AbsolutePositionEvent, Event, GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent as _, GestureSwipeUpdateEvent as _,
-            InputEvent, KeyboardKeyEvent, PointerButtonEvent, PointerMotionEvent, Switch, SwitchState, TabletToolEvent,
-            TabletToolProximityEvent, TabletToolTipState, TouchEvent,
+            InputEvent, KeyboardKeyEvent, PointerButtonEvent, PointerMotionEvent, Switch, SwitchState, TabletPadButtonEvent,
+            TabletPadEvent, TabletPadRingEvent, TabletPadStripEvent, TabletToolEvent, TabletToolProximityEvent, TabletToolTipState,
+            TouchEvent,
         },
         libinput::LibinputInputBackend,
     },
@@ -65,9 +66,9 @@ use smithay::{
 
 use crate::{
     backend::{
-        DeviceCapabilities, KeyboardInputEvent, PointerInputEvent, SwitchInputEvent, TabletInputEvent, TabletToolAxisData,
-        TabletToolButtonData, TabletToolProximityData, TabletToolTipData, TouchInputEvent, TranslatedInput, build_axis_frame,
-        build_tablet_axis_frame, udev::UdevData,
+        DeviceCapabilities, KeyboardInputEvent, PointerInputEvent, SwitchInputEvent, TabletInputEvent, TabletPadButtonData,
+        TabletPadRingData, TabletPadStripData, TabletToolAxisData, TabletToolButtonData, TabletToolProximityData, TabletToolTipData,
+        TouchInputEvent, TranslatedInput, build_axis_frame, build_tablet_axis_frame, udev::UdevData,
     },
     core::{config::PointerConfig, state::Xfwl4State},
     protocols::xfce_input_device_list::{InputDeviceListHandler, InputDeviceListState},
@@ -219,6 +220,32 @@ impl UdevData {
                 descriptor: event.tool(),
                 button: event.button(),
                 state: event.button_state().into(),
+                time: event.time(),
+            }))),
+
+            InputEvent::TabletPadButton { event } => Some(TranslatedInput::Tablet(TabletInputEvent::PadButton(TabletPadButtonData {
+                descriptor: TabletDescriptor::from(&event.device()),
+                mode: event.mode(),
+                button: event.button(),
+                state: TabletPadButtonEvent::<LibinputInputBackend>::button_state(&event),
+                time: event.time(),
+            }))),
+
+            InputEvent::TabletPadRing { event } => Some(TranslatedInput::Tablet(TabletInputEvent::PadRing(TabletPadRingData {
+                descriptor: TabletDescriptor::from(&event.device()),
+                mode: event.mode(),
+                number: event.number(),
+                position: TabletPadRingEvent::<LibinputInputBackend>::position(&event),
+                source: TabletPadRingEvent::<LibinputInputBackend>::source(&event),
+                time: event.time(),
+            }))),
+
+            InputEvent::TabletPadStrip { event } => Some(TranslatedInput::Tablet(TabletInputEvent::PadStrip(TabletPadStripData {
+                descriptor: TabletDescriptor::from(&event.device()),
+                mode: event.mode(),
+                number: event.number(),
+                position: TabletPadStripEvent::<LibinputInputBackend>::position(&event),
+                source: TabletPadStripEvent::<LibinputInputBackend>::source(&event),
                 time: event.time(),
             }))),
 
