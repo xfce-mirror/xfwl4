@@ -1,12 +1,33 @@
-# xfwl4: Xfce's Wayland Compositor
+[![License](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](https://gitlab.xfce.org/xfce/xfwl4/-/blob/master/LICENSE)
 
-xfwl4 will be Xfce's Wayland compositor.
+# xfwl4
 
-It is currently heavily under development.  While many xfwm4 (and other
-desktop environment) features are implemented, some things are *not*
+xfwl4 is Xfce's Wayland compositor.
+
+It is currently heavily under development.  While most xfwm4 (and other
+desktop environment) features are implemented, some things are not
 implemented yet, and I'm sure there are bugs in what's there.
 
-## Building
+----
+
+### Homepage
+
+[xfwl4 documentation](https://docs.xfce.org/xfce/xfwl4/start)
+
+### Changelog
+
+See [NEWS](https://gitlab.xfce.org/xfce/xfwl4/-/blob/master/NEWS) for
+details on changes and fixes made in the current release.
+
+### Source Code Repository
+
+[xfwl4 source code](https://gitlab.xfce.org/xfce/xfwl4)
+
+### Download a Release Tarball
+
+[xfwl4 archive](https://archive.xfce.org/src/xfce/xfwl4)
+    or
+[xfwl4 tags](https://gitlab.xfce.org/xfce/xfwl4/-/tags)
 
 ### Prerequisites
 
@@ -61,97 +82,74 @@ installed:
 If you are using older versions, some functionality may not work, or may
 not work properly.
 
-### Building
+### Installation
 
 The repository makes use of git submodules; make sure you clone with
-`--recursive`, or, if you already have a checkout without the
+`--recurse-submodules`, or, if you already have a checkout without the
 submodules, run `git submodule update --init`.
 
-#### Release/Install
+From source code repository:
 
-For "proper" build and install, use meson:
+    $ cd xfwl4
+    $ meson setup --buildtype=release build
+    $ meson compile -C build
+    $ meson install -C build
 
-To build and install a release-optimized version of xfwl4:
+From release tarball:
 
-```bash
-meson setup --wipe --buildtype=release build
-meson compile -Cbuild
-meson install -Cbuild
-```
+    $ tar xf xfwl4-<version>.tar.xz
+    $ cd xfwl4-<version>
+    $ meson setup --buildtype=release build
+    $ meson compile -C build
+    $ meson install -C build
 
-To build and install a debug build of xfwl4:
+meson installs to `/usr/local/` by default; pass `--prefix` for
+something else.
 
-```bash
-meson setup --wipe build
-meson compile -Cbuild
-meson install -Cbuild
-```
+The default build only builds the `udev` backend, which is suitable to
+run as a full session on a TTY or from a display manager.  If you wish
+to also build in the nested backends (so you can test xfwl4 inside an
+existing X11 or Wayland session), add `-Dbackends=udev,winit,x11`.  The
+`winit` backend supports both X11 and Wayland, while the X11 backend
+can run with Vulkan rendering.
 
-See `meson_options.txt` for `-D` options you can pass to `meson setup`
-to change what features are enabled in the project.
+If you wish to disable XWayland support, build with `-Dxwayland=false`.
+Be aware that X11 applications will not be able to run inside xfwl4 if
+built that way.
 
-You can pass `--prefix`, `--bindir`, etc. to `meson setup`, and
-`--destdir` to `meson install` to change install behavior.
+The build system will install a `.desktop` file to register xfwl4 as a
+Wayland session (which many display managers should be able to find).
+By default, this is installed to the same installation prefix as xfwl4,
+but you can change this by passing
+`-Dwayland-session-prefix=/some/other/placeIf you wish to disable
+XWayland support, build with `-Dxwayland=false`.  Be aware that X11
+applications will not be able to run inside xfwl4 if built that way.
 
-xfwl4's build system does not use meson's built-in support for Rust;
-instead it runs cargo directly in order to take advantage of cargo's
-dependency resolution, and for fetching dependencies from `crates.io`.
+The build system will install a `.desktop` file to register xfwl4 as a
+Wayland session (which many display managers should be able to find).
+By default, this is installed to the same installation prefix as xfwl4,
+but you can change this by passing
+`-Dwayland-session-prefix=/some/other/place`.
 
-#### Development
+See `meson_options.txt` for a complete list of build configuration.
 
-If you are just doing development or testing, you can use the regular
-`cargo` commands (`cargo build`, `cargo test`, `cargo run`) directly to
-build, test, and run the project.
+### Uninstallation
 
-You will need xfwm4's themes installed in one of the search paths
-(`~/.themes`, `~/.local/share/themes`, `$XDG_DATA_DIRS/themes`) in order
-for xfwl4 to find them.
+From source code repository or tarball:
+
+    $ ninja uninstall -C build
+
+### Reporting Bugs
+
+Visit the [reporting bugs](https://docs.xfce.org/xfce/xfwl4/bugs) page to
+view currently open bug reports and instructions on reporting new bugs or
+submitting bugfixes.
 
 If you plan to contribute, read the [contributing
 document](CONTRIBUTING.md) first.
 
-## Running
+### Development
 
-xfwl4 expects that a D-Bus session bus is running.  It will try to start
-one if it is not, but it's recommended that you set up your OS to start
-a session bus on user login, or, if that's not possible or feasible, you
-can prefix commands to start xfwl4 with `dbus-run-session`, which will
-start the bus, run the specified command, and then stop it when xfwl4
-quits.
-
-If you're running from the source tree, you can use `cargo run`, or run
-`target/debug/xfwl4` (or `target/release/xfwl4`) directly.
-
-If you've installed via meson to somewhere in your `PATH`, you can
-simply run `xfwl4` in order to start the compositor.
-
-If started from a TTY, it will run as a full session on the TTY, and it
-will update the systemd user session's (if any) and dbus session bus's
-activation environment to reflect the Wayland session.  If you don't
-want it to do this (perhaps you are running an X11 session on another
-TTY and are just playing around with xfwl4), pass `--no-session` to
-xfwl4.  In this mode, it will also not start any desktop services like
-`xfsettingsd` or `xfce4-session` (well, currently there is *no* mode
-where it will run those programs, but eventually it will).
-
-If started under an existing Wayland or X11 session, it will run
-windowed inside your existing session, as a standalone compositor
-without touching your user session.  Note that I barely ever run it this
-way, so it probably doesn't work well, and I'm not prioritizing issues
-with nested mode.
-
-See `xfwl4 --help` for other options, and for how to override the
-backend selection.
-
-## Docker
-
-`Dockerfile.cargo` and `Dockerfile.meson` are not useful for regular
-use.  They're only there to ensure the project builds properly on a
-"clean" system with a Rust version matching the MSRV.
-
-## Further Information
-
-See the [xfwl4 FAQ](https://wiki.xfce.org/xfwl4_faq) or visit us on
-[Matrix](https://matrix.to/#/#xfce-dev:matrix.org).  Note that there is
-no user support at this time; you are on your own getting things working
-until there is a published release.
+If you are just doing development or testing, you can use the regular
+`cargo` commands (`cargo build`, `cargo test`, `cargo run`) directly to
+build, test, and run the project inside the source tree.
