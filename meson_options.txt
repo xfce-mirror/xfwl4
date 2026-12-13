@@ -2,7 +2,7 @@ option(
   'backends',
   type: 'array',
   choices: ['udev', 'winit', 'x11'],
-  value: ['udev', 'winit', 'x11'],
+  value: ['udev'],
   description: 'Which backends to enable (udev: runs on TTY; winit: runs nested in Wayland or X11 session; x11: runs nested in X11 session',
 )
 

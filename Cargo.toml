@@ -135,28 +135,62 @@ syn.workspace = true
 tempfile.workspace = true
 
 [features]
-debug-rendering = ["fps_ticker", "image/png", "renderdoc"]
-default = ["winit", "x11", "udev", "xwayland", "gettext-system"]
-test_all_features = ["default", "debug-rendering"]
+default = [
+    "gettext-system",
+    "udev",
+    "xwayland",
+]
 udev = [
   "input",
   "libdisplay-info",
   "smithay-drm-extras",
-  "smithay/backend_libinput",
-  "smithay/backend_udev",
   "smithay/backend_drm",
-  "smithay/backend_gbm",
-  "smithay/backend_vulkan",
   "smithay/backend_egl",
+  "smithay/backend_gbm",
+  "smithay/backend_libinput",
   "smithay/backend_session_libseat",
+  "smithay/backend_udev",
+  "smithay/backend_vulkan",
   "smithay/renderer_gl",
-  "smithay/renderer_pixman",
   "smithay/renderer_multi",
+  "smithay/renderer_pixman",
 ]
-winit = ["smithay/backend_winit", "smithay/backend_drm"]
-x11 = ["smithay/backend_x11", "x11rb", "smithay/renderer_gl", "smithay/backend_vulkan"]
-xwayland = ["smithay/xwayland", "x11rb", "smithay/x11rb_event_source"]
-profile-with-puffin = ["profiling/profile-with-puffin", "puffin_http"]
-profile-with-tracy = ["profiling/profile-with-tracy", "smithay/tracy_gpu_profiling"]
-profile-with-tracy-mem = ["profile-with-tracy"]
-gettext-system = ["gettext-rs/gettext-system"]
+winit = [
+    "smithay/backend_drm",
+    "smithay/backend_winit",
+]
+x11 = [
+    "smithay/backend_vulkan",
+    "smithay/backend_x11",
+    "smithay/renderer_gl",
+    "x11rb",
+]
+xwayland = [
+    "smithay/x11rb_event_source",
+    "smithay/xwayland",
+    "x11rb",
+]
+gettext-system = [
+    "gettext-rs/gettext-system",
+]
+debug-rendering = [
+    "fps_ticker",
+    "image/png",
+    "renderdoc",
+]
+profile-with-puffin = [
+    "profiling/profile-with-puffin",
+    "puffin_http",
+]
+profile-with-tracy = [
+    "profiling/profile-with-tracy",
+    "smithay/tracy_gpu_profiling",
+]
+profile-with-tracy-mem = [
+    "profile-with-tracy",
+]
+dev = [
+    "debug-rendering",
+    "winit",
+    "x11",
+]
