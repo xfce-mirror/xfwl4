@@ -347,9 +347,9 @@ impl Workspace {
 
     pub fn foreground_fullscreen_window_for_output(&self, output: &Output) -> Option<WindowElement> {
         self.fullscreen_window_for_output(output).filter(|fullscreen| {
-            self.active_window
-                .as_ref()
-                .is_none_or(|active| active == fullscreen || active.is_above_fullscreen())
+            self.active_window.as_ref().is_none_or(|active| {
+                active == fullscreen || active.is_above_fullscreen() || !self.outputs_for_window(active).contains(output)
+            })
         })
     }
 
