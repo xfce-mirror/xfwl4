@@ -1325,7 +1325,9 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         {
             let content_size = (surface.last_configure() - surface.frame_extents()).size;
             let configure_geom = window.x11_client_rect(Rectangle::new(location, content_size));
-            let _ = surface.configure(configure_geom);
+            if configure_geom != surface.last_configure() {
+                let _ = surface.configure(configure_geom);
+            }
         }
     }
 
