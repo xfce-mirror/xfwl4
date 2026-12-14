@@ -46,7 +46,7 @@ use calloop::{LoopHandle, RegistrationToken};
 use gtk::gdk::ModifierType;
 use smithay::{
     backend::input::{ButtonState, InputTime, KeyState, ProximityState, Switch, SwitchState, TabletToolTipState, TouchSlot},
-    desktop::{LayerMap, LayerSurface, WindowSurfaceType, find_popup_root_surface, layer_map_for_output},
+    desktop::{LayerMap, LayerSurface, WindowSurfaceType, find_popup_root_surface, layer_map_for_output, space::SpaceElement},
     input::{
         keyboard::{FilterResult, KeyboardHandle, KeyboardSource, Keycode, Keysym, keysyms as xkb, repeat::KeyRepeat},
         pointer::{
@@ -196,6 +196,7 @@ impl<'a> HitTestContext<'a> {
         surface_type: WindowSurfaceType,
     ) -> Option<(PointerFocusTarget, Point<f64, Logical>)> {
         self.workspace.window_location(window).and_then(|loc| {
+            let loc = loc - SpaceElement::geometry(window).loc;
             window
                 .surface_under(self.pos - loc.to_f64(), surface_type, self.output_scale)
                 .map(|(surface, surf_loc)| (surface, (surf_loc + loc).to_f64()))
