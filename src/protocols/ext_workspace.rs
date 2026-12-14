@@ -37,6 +37,7 @@ use smithay::{
         wayland_server::{
             self, Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, Resource, Weak,
             backend::{self, GlobalId, ObjectId},
+            protocol::wl_output::WlOutput,
         },
     },
     utils::{Logical, Point},
@@ -96,6 +97,29 @@ impl<H: ExtWorkspaceHandler> ExtWorkspaceState<H> {
             if let Some(client) = instance.client() {
                 for output in output.client_outputs(&client) {
                     instance.output_leave(&output);
+                }
+            }
+        }
+    }
+
+    pub fn output_bound(&self, output: &Output, wl_output: &WlOutput) {
+        if self.group.outputs.contains(output)
+            && let Some(output_client) = wl_output.client()
+        {
+            let needs_done = self.group.instances.iter().fold(false, |needs_done, instance| {
+                if instance.client().is_some_and(|client| client == output_client) {
+                    instance.output_enter(wl_output);
+                    true
+                } else {
+                    needs_done
+                }
+            });
+
+            if needs_done {
+                for instance in &self.manager_instances {
+                    if instance.client().is_some_and(|client| client == output_client) {
+                        instance.done();
+                    }
                 }
             }
         }

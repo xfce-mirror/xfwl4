@@ -46,6 +46,7 @@ use crate::{backend::Backend, core::state::Xfwl4State};
 
 impl<BackendData: Backend> OutputHandler for Xfwl4State<BackendData> {
     fn output_bound(&mut self, output: Output, wl_output: WlOutput) {
+        self.core.workspace_manager.output_bound(&output, &wl_output);
         self.core.protocol_delegates.output_bound(&output, &wl_output);
     }
 }

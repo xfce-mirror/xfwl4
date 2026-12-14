@@ -24,7 +24,7 @@ use smithay::{
     output::{Output, Scale as OutputScale},
     reexports::{
         calloop::LoopHandle,
-        wayland_server::{Client, DisplayHandle},
+        wayland_server::{Client, DisplayHandle, protocol::wl_output::WlOutput},
     },
     utils::{Logical, Point, Rectangle, Size},
 };
@@ -293,6 +293,10 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
         }
 
         self.ext_workspace_state.output_leave(output);
+    }
+
+    pub fn output_bound(&self, output: &Output, wl_output: &WlOutput) {
+        self.ext_workspace_state.output_bound(output, wl_output);
     }
 
     pub fn outputs(&self) -> impl Iterator<Item = &Output> {
