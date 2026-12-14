@@ -1247,10 +1247,10 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             if vertical_amount != 0.0
                 && self.core.config.scroll_workspaces()
                 && self
-                    .core
-                    .workspace_manager
-                    .active_workspace()
-                    .window_under(self.core.pointer.current_location())
+                    .surface_under_for_workspace(
+                        self.core.pointer.current_location(),
+                        self.core.workspace_manager.active_workspace_index(),
+                    )
                     .is_none()
             {
                 self.scrolled_for_workspace_switch(vertical_amount);
