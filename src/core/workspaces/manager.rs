@@ -858,13 +858,15 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
                     let workspace = self.workspaces.get_mut(new_index as usize).unwrap();
                     // TODO: need to make sure parents are mapped before children
                     workspace.map_window(window.clone(), location, true, parent.as_ref());
+
+                    props.workspace_loc = WorkspaceLocation::Single(new_index);
+                    drop(props);
+
                     if window.fullscreened() {
                         for output in fullscreen_outputs {
                             workspace.set_window_fullscreen(window, &output);
                         }
                     }
-
-                    props.workspace_loc = WorkspaceLocation::Single(new_index);
                 }
 
                 WorkspaceLocation::All => (),
