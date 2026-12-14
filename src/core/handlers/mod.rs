@@ -69,7 +69,7 @@ use smithay::{
         wayland_server::{
             Client, Dispatch,
             backend::ClientId,
-            protocol::{wl_shm, wl_surface::WlSurface},
+            protocol::{wl_output::WlOutput, wl_shm, wl_surface::WlSurface},
         },
     },
     wayland::{
@@ -230,6 +230,11 @@ impl<BackendData: Backend + 'static> ProtocolDelegates<BackendData> {
             xdg_foreign_state,
             xdg_toplevel_icon_manager,
         }
+    }
+
+    #[inline]
+    fn output_bound(&self, output: &Output, wl_output: &WlOutput) {
+        self.foreign_toplevel_state.output_bound(output, wl_output);
     }
 
     #[inline]

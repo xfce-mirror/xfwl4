@@ -23,7 +23,7 @@ use smithay::{
         wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_handle_v1::{
             State as ZwlrForeignToplevelHandleStateV1, ZwlrForeignToplevelHandleV1,
         },
-        wayland_server::{Client, Dispatch, DisplayHandle},
+        wayland_server::{Client, Dispatch, DisplayHandle, protocol::wl_output::WlOutput},
     },
     wayland::foreign_toplevel_list::{ForeignToplevelHandle, ForeignToplevelListState},
 };
@@ -125,6 +125,10 @@ impl<BackendData: Backend + 'static> ForeignToplevelState<BackendData> {
         self.ext_windows.insert(ext_handle.identifier(), window.clone());
         self.wlr_windows.insert(wlr_id.clone(), window.clone());
         self.toplevels.insert(window.clone(), Toplevel { ext_handle, wlr_id });
+    }
+
+    pub(super) fn output_bound(&self, output: &Output, wl_output: &WlOutput) {
+        self.foreign_toplevel_management_state.output_bound(output, wl_output);
     }
 
     pub fn wlr_id_for_window(&self, window: &WindowElement) -> Option<ToplevelId> {

@@ -24,7 +24,7 @@ use smithay::{
             zwlr_foreign_toplevel_handle_v1::{State as ZwlrForeignToplevelHandleStateV1, ZwlrForeignToplevelHandleV1},
             zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1,
         },
-        wayland_server::{Client, Dispatch, DisplayHandle, GlobalDispatch},
+        wayland_server::{Client, Dispatch, DisplayHandle, GlobalDispatch, protocol::wl_output::WlOutput},
     },
 };
 
@@ -115,6 +115,10 @@ impl ForeignToplevelManagementState {
             input.icon_sizes,
         );
         toplevel_id.as_ref().clone()
+    }
+
+    pub fn output_bound(&self, output: &Output, wl_output: &WlOutput) {
+        self.wlr.output_bound(output, wl_output);
     }
 
     pub fn toplevel_changed<D: ExtWorkspaceHandler>(

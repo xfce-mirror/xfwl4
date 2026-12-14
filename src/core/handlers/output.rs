@@ -40,8 +40,12 @@
 // FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 // DEALINGS IN THE SOFTWARE.
 
-use smithay::wayland::output::OutputHandler;
+use smithay::{output::Output, reexports::wayland_server::protocol::wl_output::WlOutput, wayland::output::OutputHandler};
 
 use crate::{backend::Backend, core::state::Xfwl4State};
 
-impl<BackendData: Backend> OutputHandler for Xfwl4State<BackendData> {}
+impl<BackendData: Backend> OutputHandler for Xfwl4State<BackendData> {
+    fn output_bound(&mut self, output: Output, wl_output: WlOutput) {
+        self.core.protocol_delegates.output_bound(&output, &wl_output);
+    }
+}

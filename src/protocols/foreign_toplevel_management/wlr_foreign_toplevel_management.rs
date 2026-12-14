@@ -133,6 +133,21 @@ impl WlrForeignToplevelManagementState {
         toplevel_id
     }
 
+    pub(super) fn output_bound(&self, output: &Output, wl_output: &WlOutput) {
+        if let Some(output_client) = wl_output.client() {
+            for toplevel in self.toplevels.values() {
+                if toplevel.outputs.contains(output) {
+                    for instance in &toplevel.instances {
+                        if instance.client().is_some_and(|client| client == output_client) {
+                            instance.output_enter(wl_output);
+                            instance.done();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn toplevel_changed(
         &mut self,
