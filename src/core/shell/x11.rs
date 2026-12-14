@@ -343,11 +343,21 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
 
     fn configure_notify(&mut self, _xwm: XwmId, surface: X11Surface, geometry: Rectangle<i32, Logical>, above: Option<u32>) {
         if let Some(window) = self.core.x11_find_window_for_surface(&surface) {
-            // `geometry.loc` is the origin of the X11 client window, and the Space location is the
-            // frame origin for SSD windows but the visible-content origin for CSD ones, so map it
-            // back before relocating.
-            let new_loc = window.x11_space_location(geometry.loc);
-            self.relocate_window(&window, new_loc);
+            // These are essentially "echoes" from the XWayland server of configures we've already
+            // sent, and a burst of moves (rapid user move, quick transition between anchored layouts
+            // and normal, etc.) can cause several to be in flight at once.  So this configure_notify,
+            // might not be for the lastest configure we sent.  If it's not, ignore it, as we're still
+            // waiting on some later "final" state; acting on it here will cause a perpetual "bounce"
+            // that won't resolve itself.
+            let is_latest_configure = geometry.loc == surface.pending_configure().unwrap_or_else(|| surface.last_configure()).loc;
+
+            if is_latest_configure {
+                // `geometry.loc` is the origin of the X11 client window, and the Space location is the
+                // frame origin for SSD windows but the visible-content origin for CSD ones, so map it
+                // back before relocating.
+                let new_loc = window.x11_space_location(geometry.loc);
+                self.relocate_window(&window, new_loc);
+            }
 
             if surface.is_override_redirect() {
                 match above {
