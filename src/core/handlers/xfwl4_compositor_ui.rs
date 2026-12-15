@@ -327,7 +327,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     }
 
     fn activate_window_menu_state(&mut self, target: WindowElement, mut state: PendingWindowMenuState<BackendData>) {
-        let workspace_names = if !target.sticky() {
+        let workspace_names = if !target.pinned() {
             self.core
                 .workspace_manager
                 .workspaces()
@@ -368,7 +368,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 },
                 shaded_state: target.capabilities().contains(WindowCapabilities::SHADE).then(|| target.shaded()),
                 fullscreen_state: Some(target.fullscreened()),
-                sticky: target.sticky(),
+                pinned: target.pinned(),
                 workspace_names,
                 current_workspace: self.core.workspace_manager.active_workspace_index(),
                 adjacent_outputs,
@@ -451,8 +451,8 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     .cloned();
                 self.set_window_fullscreen(&window, pointer_output);
             }
-            ActionType::ToggleSticky => {
-                self.set_window_sticky(&window, !window.sticky());
+            ActionType::TogglePinned => {
+                self.set_window_pinned(&window, !window.pinned());
             }
             ActionType::Close => {
                 self.close_window(&window);

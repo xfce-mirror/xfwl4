@@ -77,15 +77,15 @@ impl<BackendData: Backend + 'static> XfceForeignToplevelHandler for Xfwl4State<B
         }
     }
 
-    fn on_toplevel_set_sticky(&mut self, toplevel_id: &ToplevelId) {
+    fn on_toplevel_set_pinned(&mut self, toplevel_id: &ToplevelId) {
         if let Some(window) = self.window_for_toplevel_id(toplevel_id) {
-            self.set_window_sticky(&window, true);
+            self.set_window_pinned(&window, true);
         }
     }
 
-    fn on_toplevel_unset_sticky(&mut self, toplevel_id: &ToplevelId) {
+    fn on_toplevel_unset_pinned(&mut self, toplevel_id: &ToplevelId) {
         if let Some(window) = self.window_for_toplevel_id(toplevel_id) {
-            self.set_window_sticky(&window, false);
+            self.set_window_pinned(&window, false);
         }
     }
 

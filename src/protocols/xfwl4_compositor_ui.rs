@@ -107,7 +107,7 @@ pub struct WindowMenuState {
     pub stacking_state: StackingState,
     pub shaded_state: Option<bool>,
     pub fullscreen_state: Option<bool>,
-    pub sticky: bool,
+    pub pinned: bool,
     pub workspace_names: Vec<String>,
     pub current_workspace: u32,
     pub adjacent_outputs: Vec<Direction>,
@@ -328,8 +328,8 @@ impl CompositorUiState {
                     window_menu_instance.is_fullscreen(fullscreen.into());
                 }
 
-                if state.sticky {
-                    window_menu_instance.sticky();
+                if state.pinned {
+                    window_menu_instance.pinned();
                 }
 
                 for (i, name) in state.workspace_names.into_iter().enumerate() {

@@ -687,7 +687,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 workspace
                     .visible_windows()
                     .filter(move |window| {
-                        (!window.sticky() || ws_num == 0) && workspace.outputs_for_window(window).iter().any(|o| o == output)
+                        (!window.pinned() || ws_num == 0) && workspace.outputs_for_window(window).iter().any(|o| o == output)
                     })
                     .cloned()
             })
@@ -704,7 +704,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 workspace
                     .minimized_windows()
                     .filter(move |window| {
-                        (!window.sticky() || ws_num == 0) && workspace.outputs_for_window(window).iter().any(|o| o == output)
+                        (!window.pinned() || ws_num == 0) && workspace.outputs_for_window(window).iter().any(|o| o == output)
                     })
                     .cloned()
             })
@@ -842,7 +842,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let mut affected: Vec<WindowElement> = pre_captured;
         for (workspace_num, workspace) in self.core.workspace_manager.workspaces().iter().enumerate() {
             for window in workspace.visible_windows() {
-                if (!window.sticky() || workspace_num == 0)
+                if (!window.pinned() || workspace_num == 0)
                     && window.current_layout() != WindowLayout::Normal
                     && window.props().anchored_output.as_ref().and_then(|w| w.upgrade()).as_ref() == Some(&affected_output)
                     && !affected.iter().any(|w| w == window)

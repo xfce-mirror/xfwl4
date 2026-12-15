@@ -217,7 +217,7 @@ impl WindowState {
     fn to_xfce_foreign_toplevel_handle_states(self) -> Vec<XfceForeignToplevelHandleStateV1> {
         [
             (WindowState::SHADED, XfceForeignToplevelHandleStateV1::Shaded),
-            (WindowState::STICKY, XfceForeignToplevelHandleStateV1::Sticky),
+            (WindowState::PINNED, XfceForeignToplevelHandleStateV1::Pinned),
             (WindowState::SKIP_PAGER, XfceForeignToplevelHandleStateV1::SkipPager),
             (WindowState::SKIP_TASKBAR, XfceForeignToplevelHandleStateV1::SkipTasklist),
             (WindowState::KEEP_ABOVE, XfceForeignToplevelHandleStateV1::Above),

@@ -72,7 +72,7 @@ impl Default for TitlebarButtonLayout {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TitlebarButton {
     Menu,
-    Stick,
+    Pin,
     Shade,
     Hide,
     Maximize,
@@ -86,7 +86,7 @@ impl TryFrom<char> for TitlebarButton {
     fn try_from(value: char) -> Result<Self, Self::Error> {
         match value {
             'O' => Ok(Self::Menu),
-            'T' => Ok(Self::Stick),
+            'T' => Ok(Self::Pin),
             'S' => Ok(Self::Shade),
             'H' => Ok(Self::Hide),
             'M' => Ok(Self::Maximize),
@@ -285,12 +285,12 @@ mod test {
                     TitlebarButton::Close,
                 ],
             ),
-            ("|TC", vec![], vec![TitlebarButton::Stick, TitlebarButton::Close]),
+            ("|TC", vec![], vec![TitlebarButton::Pin, TitlebarButton::Close]),
             ("OC", vec![TitlebarButton::Menu, TitlebarButton::Close], vec![]),
             (
                 "OS|TC",
                 vec![TitlebarButton::Menu, TitlebarButton::Shade],
-                vec![TitlebarButton::Stick, TitlebarButton::Close],
+                vec![TitlebarButton::Pin, TitlebarButton::Close],
             ),
         ];
 

@@ -485,9 +485,9 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::StickWindow) => {
+            KeyAction::WmAction(WmShortcutAction::PinWindow) => {
                 if let Some(window) = focused_window() {
-                    self.set_window_sticky(&window, !window.sticky());
+                    self.set_window_pinned(&window, !window.pinned());
                 }
             }
 

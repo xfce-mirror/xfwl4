@@ -879,7 +879,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 workspace
                     .visible_windows()
                     .filter(move |window| {
-                        (!window.sticky() || workspace_num == 0)
+                        (!window.pinned() || workspace_num == 0)
                             && window.current_layout() != WindowLayout::Normal
                             && window.props().anchored_output.as_ref().and_then(|w| w.upgrade()).as_ref() == Some(output)
                     })
@@ -1043,10 +1043,10 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         }
     }
 
-    fn set_window_sticky_internal(&mut self, window: &WindowElement, is_sticky: bool) {
-        let cur_is_sticky = window.props().workspace_loc == WorkspaceLocation::All;
-        if cur_is_sticky != is_sticky {
-            let (new_ws_loc, new_ws_id) = if is_sticky {
+    fn set_window_pinned_internal(&mut self, window: &WindowElement, is_pinned: bool) {
+        let cur_is_pinned = window.props().workspace_loc == WorkspaceLocation::All;
+        if cur_is_pinned != is_pinned {
+            let (new_ws_loc, new_ws_id) = if is_pinned {
                 (WorkspaceLocation::All, None)
             } else {
                 let idx = self.core.workspace_manager.active_workspace_index();
@@ -1054,7 +1054,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 (WorkspaceLocation::Single(idx), Some(id))
             };
 
-            if is_sticky {
+            if is_pinned {
                 let workspace_count = self.core.workspace_manager.workspaces().len() as u32;
                 self.unfullscreen_conflicting_windows(window, 0..workspace_count);
             }
@@ -1062,14 +1062,11 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             self.core.set_pointer_focus_dirty();
 
             if let Some(mut window_decorations) = window.decorations_mut() {
-                window_decorations.update(DecorationInput::Sticky(is_sticky));
+                window_decorations.update(DecorationInput::Pinned(is_pinned));
             }
 
             #[cfg(feature = "xwayland")]
-            if let WindowSurface::X11(x11_surface) = window.0.underlying_surface() {
-                let _ = x11_surface.set_sticky(is_sticky);
-                self.core.xwayland_state.update_window_workspace_location(window);
-            }
+            self.core.xwayland_state.update_window_workspace_location(window);
 
             self.core.toplevel_changed(
                 window,
@@ -1088,17 +1085,17 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         }
     }
 
-    pub(in crate::core) fn set_window_sticky(&mut self, window: &WindowElement, is_sticky: bool) {
+    pub(in crate::core) fn set_window_pinned(&mut self, window: &WindowElement, is_pinned: bool) {
         // A whole tree lives on the same workspace, so it is the root that decides whether it may
-        // be stuck: a child that could not be stuck on its own still has to follow its parent.
+        // be pinned: a child that could not be pinned on its own still has to follow its parent.
         let root = window.root_ancestor();
 
-        if root.capabilities().contains(WindowCapabilities::STICK) || !is_sticky {
-            // Do a breadth-first traversal, (un)sticking each window as we go down the tree.
+        if root.capabilities().contains(WindowCapabilities::PIN) || !is_pinned {
+            // Do a breadth-first traversal, (un)pinning each window as we go down the tree.
             let mut queue = VecDeque::new();
             queue.push_back(root);
             while let Some(child) = queue.pop_front() {
-                self.set_window_sticky_internal(&child, is_sticky);
+                self.set_window_pinned_internal(&child, is_pinned);
                 for child in child.children() {
                     queue.push_back(child);
                 }
@@ -1431,7 +1428,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         self.set_window_stacking_layer_internal(window, root_stacking);
 
         let active_ws_num = self.core.workspace_manager.active_workspace_index();
-        let workspace_and_index = if !window.sticky() {
+        let workspace_and_index = if !window.pinned() {
             self.core.workspace_manager.workspace_for_window_with_index_mut(window)
         } else {
             Some((active_ws_num, self.core.workspace_manager.active_workspace_mut()))
@@ -1514,7 +1511,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     }
 
     fn lower_window_internal(&mut self, window: &WindowElement, below: Option<&WindowElement>) {
-        if let Some(workspace) = if !window.sticky() {
+        if let Some(workspace) = if !window.pinned() {
             self.core.workspace_manager.workspace_for_window_mut(window)
         } else {
             Some(self.core.workspace_manager.active_workspace_mut())
@@ -1557,7 +1554,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         });
 
         let active_ws_num = self.core.workspace_manager.active_workspace_index();
-        let workspace_and_index = if !window.sticky() {
+        let workspace_and_index = if !window.pinned() {
             self.core.workspace_manager.workspace_for_window_with_index_mut(window)
         } else {
             Some((active_ws_num, self.core.workspace_manager.active_workspace_mut()))
@@ -1781,7 +1778,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             let workspace_loc = parent.props().workspace_loc;
             match workspace_loc {
                 WorkspaceLocation::Single(num) => {
-                    self.set_window_sticky(window, false);
+                    self.set_window_pinned(window, false);
 
                     if let Some(workspace) = self.core.workspace_manager.workspaces_mut().get_mut(num as usize)
                         && workspace.window_location(window).is_some()
@@ -1792,7 +1789,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 }
 
                 WorkspaceLocation::All => {
-                    self.set_window_sticky(window, true);
+                    self.set_window_pinned(window, true);
 
                     for workspace in self.core.workspace_manager.workspaces_mut() {
                         if workspace.window_location(window).is_some() {

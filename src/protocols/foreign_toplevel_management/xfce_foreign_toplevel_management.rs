@@ -70,8 +70,8 @@ where
 
     fn on_toplevel_set_shaded(&mut self, toplevel_id: &ToplevelId);
     fn on_toplevel_unset_shaded(&mut self, toplevel_id: &ToplevelId);
-    fn on_toplevel_set_sticky(&mut self, toplevel_id: &ToplevelId);
-    fn on_toplevel_unset_sticky(&mut self, toplevel_id: &ToplevelId);
+    fn on_toplevel_set_pinned(&mut self, toplevel_id: &ToplevelId);
+    fn on_toplevel_unset_pinned(&mut self, toplevel_id: &ToplevelId);
     fn on_toplevel_set_keep_above(&mut self, toplevel_id: &ToplevelId);
     fn on_toplevel_unset_keep_above(&mut self, toplevel_id: &ToplevelId);
     fn on_toplevel_set_keep_below(&mut self, toplevel_id: &ToplevelId);
@@ -399,8 +399,8 @@ where
         match request {
             Request::SetShaded => state.on_toplevel_set_shaded(self.0.as_ref()),
             Request::UnsetShaded => state.on_toplevel_unset_shaded(self.0.as_ref()),
-            Request::SetSticky => state.on_toplevel_set_sticky(self.0.as_ref()),
-            Request::UnsetSticky => state.on_toplevel_unset_sticky(self.0.as_ref()),
+            Request::SetPinned => state.on_toplevel_set_pinned(self.0.as_ref()),
+            Request::UnsetPinned => state.on_toplevel_unset_pinned(self.0.as_ref()),
             Request::SetAbove => state.on_toplevel_set_keep_above(self.0.as_ref()),
             Request::UnsetAbove => state.on_toplevel_unset_keep_above(self.0.as_ref()),
             Request::SetBelow => state.on_toplevel_set_keep_below(self.0.as_ref()),

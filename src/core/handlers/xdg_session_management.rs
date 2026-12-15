@@ -704,7 +704,7 @@ mod serde_window_state {
         (WindowState::MAXIMIZED_VERTICAL, "maximized_vertical"),
         (WindowState::MAXIMIZED_HORIZONTAL, "maximized_horizontal"),
         (WindowState::SHADED, "shaded"),
-        (WindowState::STICKY, "sticky"),
+        (WindowState::PINNED, "pinned"),
         (WindowState::FULLSCREEN, "fullscreen"),
         (WindowState::SKIP_TASKBAR, "skip_taskbar"),
         (WindowState::SKIP_PAGER, "skip_pager"),

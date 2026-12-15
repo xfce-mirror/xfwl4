@@ -1156,8 +1156,8 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 self.set_window_fullscreen(&window, output);
             }
 
-            if states.contains(WindowState::STICKY) {
-                self.set_window_sticky(&window, true);
+            if states.contains(WindowState::PINNED) {
+                self.set_window_pinned(&window, true);
             }
             if states.contains(WindowState::SHADED) {
                 self.set_window_shaded(&window, true);

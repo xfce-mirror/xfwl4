@@ -263,7 +263,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
                     .get(index as usize)
                     .map(|workspace| workspace.id())
             {
-                // Handle a sticky -> not sticky transition, or a move to a different workspace.
+                // Handle a pinned -> not pinned transition, or a move to a different workspace.
                 let mut serials = window.stacking_serials_mut();
                 if serials.len() > 1 {
                     serials.retain(|id, _| *id == workspace_id);

@@ -71,7 +71,7 @@ use crate::{
     util::icon::Argb32Pixels,
 };
 
-const STICKY_DESKTOP_NUM: u32 = 0xffffffff;
+const PINNED_DESKTOP_NUM: u32 = 0xffffffff;
 
 const XWAYLAND_CRASH_TIME_DURATION: Duration = Duration::from_secs(3 * 60);
 const XWAYLAND_CRASH_MAX_COUNT: u32 = 5;
@@ -136,7 +136,6 @@ atom_manager! {
         _NET_WM_ACTION_MOVE,
         _NET_WM_ACTION_RESIZE,
         _NET_WM_ACTION_SHADE,
-        _NET_WM_ACTION_STICK,
         _NET_WM_ALLOWED_ACTIONS,
         _NET_WM_DESKTOP,
         //_NET_WM_FULLSCREEN_MONITORS,
@@ -161,7 +160,6 @@ atom_manager! {
         _NET_WM_STATE_SHADED,
         _NET_WM_STATE_SKIP_PAGER,
         _NET_WM_STATE_SKIP_TASKBAR,
-        _NET_WM_STATE_STICKY,
         //_NET_WM_STRUT,
         //_NET_WM_STRUT_PARTIAL,
         _NET_WM_SYNC_REQUEST,
@@ -230,10 +228,27 @@ impl XWaylandState {
             && let Some(xw) = self.x11.as_ref()
         {
             let desktop_value = match window.props().workspace_loc {
-                WorkspaceLocation::All => STICKY_DESKTOP_NUM,
+                WorkspaceLocation::All => PINNED_DESKTOP_NUM,
                 WorkspaceLocation::Single(num) => num,
             };
             xw.update_net_wm_desktop(surface.window_id(), desktop_value);
+        }
+    }
+
+    pub(in crate::core) fn window_is_pinned(&self, window: &WindowElement) -> bool {
+        if let WindowSurface::X11(surface) = window.0.underlying_surface()
+            && let Some(xw) = self.x11.as_ref()
+            && let Ok(reply) = xw
+                .x11_conn
+                .get_property(false, surface.window_id(), xw.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL, 0, 1)
+            && let Some(val) = reply
+                .reply()
+                .ok()
+                .and_then(|reply| reply.value32().and_then(|mut values| values.next()))
+        {
+            val == PINNED_DESKTOP_NUM
+        } else {
+            false
         }
     }
 
@@ -807,7 +822,6 @@ impl X11 {
             self.atoms._NET_WM_ACTION_MOVE,
             self.atoms._NET_WM_ACTION_RESIZE,
             self.atoms._NET_WM_ACTION_SHADE,
-            self.atoms._NET_WM_ACTION_STICK,
             self.atoms._NET_WM_ALLOWED_ACTIONS,
             self.atoms._NET_WM_DESKTOP,
             //self.atoms._NET_WM_FULLSCREEN_MONITORS,
@@ -832,7 +846,6 @@ impl X11 {
             self.atoms._NET_WM_STATE_SHADED,
             self.atoms._NET_WM_STATE_SKIP_PAGER,
             self.atoms._NET_WM_STATE_SKIP_TASKBAR,
-            self.atoms._NET_WM_STATE_STICKY,
             //self.atoms._NET_WM_STRUT,
             //self.atoms._NET_WM_STRUT_PARTIAL,
             self.atoms._NET_WM_USER_TIME,
@@ -1379,7 +1392,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 .flat_map(|(_, workspace)| {
                     workspace
                         .all_windows()
-                        .filter_map(|window| if !window.sticky() { window.0.x11_surface() } else { None })
+                        .filter_map(|window| if !window.pinned() { window.0.x11_surface() } else { None })
                 })
                 .chain(
                     self.core
@@ -1604,7 +1617,6 @@ fn compute_allowed_actions(xw: &X11, window: &WindowElement) -> Vec<Atom> {
         (WindowCapabilities::SHADE, xw.atoms._NET_WM_ACTION_SHADE),
         (WindowCapabilities::MINIMIZE, xw.atoms._NET_WM_ACTION_MINIMIZE),
         (WindowCapabilities::CHANGE_WORKSPACE, xw.atoms._NET_WM_ACTION_CHANGE_DESKTOP),
-        (WindowCapabilities::STICK, xw.atoms._NET_WM_ACTION_STICK),
     ]
     .into_iter()
     .filter_map(|(capability, atom)| capabilities.contains(capability).then_some(atom))

@@ -211,8 +211,8 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
             if surface.is_shaded() {
                 self.set_window_shaded(&window, true);
             }
-            if surface.is_sticky() {
-                self.set_window_sticky(&window, true);
+            if self.core.xwayland_state.window_is_pinned(&window) {
+                self.set_window_pinned(&window, true);
             }
             if surface.is_hidden() {
                 self.set_window_minimized(&window);
@@ -455,18 +455,6 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
     fn unshade_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(window) = self.core.x11_find_window_for_surface(&surface) {
             self.set_window_shaded(&window, false);
-        }
-    }
-
-    fn stick_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.core.x11_find_window_for_surface(&surface) {
-            self.set_window_sticky(&window, true);
-        }
-    }
-
-    fn unstick_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.core.x11_find_window_for_surface(&surface) {
-            self.set_window_sticky(&window, false);
         }
     }
 

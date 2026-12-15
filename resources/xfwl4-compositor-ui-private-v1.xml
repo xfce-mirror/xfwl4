@@ -453,8 +453,8 @@
       <arg name="fullscreen" type="uint" summary="Non-zero if fullscreen"/>
     </event>
 
-    <event name="sticky">
-      <description summary="The window is sticky"/>
+    <event name="pinned">
+      <description summary="The window is pinned"/>
     </event>
 
     <event name="can_close">
@@ -503,7 +503,7 @@
       <entry name="stack_below" value="7"/>
       <entry name="toggle_shade" value="8"/>
       <entry name="toggle_fullscreen" value="9"/>
-      <entry name="toggle_sticky" value="10"/>
+      <entry name="toggle_pinned" value="10"/>
       <entry name="close" value="11"/>
     </enum>
 

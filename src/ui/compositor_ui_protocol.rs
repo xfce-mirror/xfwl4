@@ -91,7 +91,7 @@ pub struct WindowMenuState {
     stacking_state: StackingState,
     shaded: Option<bool>,
     fullscreen: Option<bool>,
-    sticky: bool,
+    pinned: bool,
     current_workspace: Option<u32>,
     workspace_names: Vec<String>,
     adjacent_outputs: Vec<Direction>,
@@ -171,7 +171,7 @@ impl Dispatch<Xfwl4UiManagerV1, ()> for UiProcessState {
                     stacking_state: StackingState::Normal,
                     shaded: None,
                     fullscreen: None,
-                    sticky: false,
+                    pinned: false,
                     current_workspace: None,
                     workspace_names: Vec::new(),
                     adjacent_outputs: Vec::new(),
@@ -593,9 +593,9 @@ impl Dispatch<Xfwl4UiWindowMenuV1, ()> for UiProcessState {
                     window.fullscreen = Some(fullscreen != 0);
                 }
             }
-            Event::Sticky => {
+            Event::Pinned => {
                 if let Some(window) = &mut state.window_menu_state {
-                    window.sticky = true;
+                    window.pinned = true;
                 }
             }
             Event::CanClose => {
@@ -643,7 +643,7 @@ impl Dispatch<Xfwl4UiWindowMenuV1, ()> for UiProcessState {
                             window.stacking_state,
                             window.shaded,
                             window.fullscreen,
-                            window.sticky,
+                            window.pinned,
                             window.current_workspace,
                             window.workspace_names,
                             window.adjacent_outputs,
@@ -665,7 +665,7 @@ impl Dispatch<Xfwl4UiWindowMenuV1, ()> for UiProcessState {
                                             WindowMenuAction::StackBelow => proxy.action(ActionType::StackBelow),
                                             WindowMenuAction::ToggleShade => proxy.action(ActionType::ToggleShade),
                                             WindowMenuAction::Fullscreen => proxy.action(ActionType::ToggleFullscreen),
-                                            WindowMenuAction::ToggleSticky => proxy.action(ActionType::ToggleSticky),
+                                            WindowMenuAction::TogglePinned => proxy.action(ActionType::TogglePinned),
                                             WindowMenuAction::Close => proxy.action(ActionType::Close),
                                             WindowMenuAction::MoveToWorkspace(idx) => proxy.move_to_workspace(idx),
                                             WindowMenuAction::MoveToOutput(direction) => proxy.move_to_output(direction),

@@ -610,17 +610,17 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
                 update_workspace_position(workspace, i, count + 1, self.geometry, &mut self.ext_workspace_state);
             }
 
-            // Map any sticky windows into the new workspace.
-            let (visible_sticky_windows, minimized_sticky_windows) = {
+            // Map any pinned windows into the new workspace.
+            let (visible_pinned_windows, minimized_pinned_windows) = {
                 let active_workspace = self.workspaces.get(self.active_space as usize).unwrap();
                 let visible = active_workspace
                     .visible_windows()
-                    .filter(|window| window.sticky())
+                    .filter(|window| window.pinned())
                     .map(|window| (window.clone(), active_workspace.window_location(window).unwrap_or_default()))
                     .collect::<Vec<_>>();
                 let minimized = active_workspace
                     .minimized_windows()
-                    .filter(|window| window.sticky())
+                    .filter(|window| window.pinned())
                     .map(|window| {
                         (
                             window.clone(),
@@ -633,12 +633,12 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
             };
 
             let workspace = self.workspaces.get_mut(index as usize).unwrap();
-            for (window, location) in visible_sticky_windows {
+            for (window, location) in visible_pinned_windows {
                 // TODO: need to make sure parents are mapped before children
                 let parent = window.parent();
                 workspace.map_window(window, location, false, parent.as_ref());
             }
-            for (window, location, bbox) in minimized_sticky_windows {
+            for (window, location, bbox) in minimized_pinned_windows {
                 workspace.add_minimized_window(window, location, bbox);
             }
         }
@@ -660,9 +660,9 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
             let target_workspace_index = index.saturating_sub(1);
             let target_workspace = self.workspaces.get_mut(target_workspace_index as usize).unwrap();
 
-            // Move non-sticky windows to the target workspace.
+            // Move non-pinned windows to the target workspace.
             for window in removed_workspace.visible_windows().cloned() {
-                if !window.sticky() {
+                if !window.pinned() {
                     // TODO: need to make sure parents are mapped before children
                     let location = removed_workspace.window_location(&window).unwrap_or_default();
                     let parent = window.parent();
@@ -670,7 +670,7 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
                 }
             }
             for window in removed_workspace.minimized_windows().cloned() {
-                if !window.sticky() {
+                if !window.pinned() {
                     let location = removed_workspace.minimized_window_location(&window).unwrap_or_default();
                     let bbox = removed_workspace.minimized_window_bbox(&window).unwrap_or_default();
                     target_workspace.add_minimized_window(window, location, bbox);
@@ -1000,7 +1000,7 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
         if window.z_index() != layer as u8 {
             window.0.override_z_index(layer as u8);
 
-            if !window.sticky()
+            if !window.pinned()
                 && let Some(workspace) = self.workspace_for_window_mut(window)
             {
                 workspace.raise_window(window, false);
@@ -1025,7 +1025,7 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
     }
 
     pub(super) fn set_window_fullscreen(&mut self, window: &WindowElement, output: &Output) -> Vec<WindowElement> {
-        if !window.sticky() {
+        if !window.pinned() {
             if let Some(workspace) = self.workspace_for_window_mut(window) {
                 workspace.set_window_fullscreen(window, output).into_iter().collect()
             } else {
@@ -1042,7 +1042,7 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
     }
 
     pub(super) fn set_window_unfullscreen(&mut self, window: &WindowElement) -> Vec<Output> {
-        if !window.sticky() {
+        if !window.pinned() {
             if let Some(workspace) = self.workspace_for_window_mut(window) {
                 workspace.set_window_unfullscreen(window).into_iter().collect()
             } else {
@@ -1230,9 +1230,9 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
             let target_workspace = self.workspaces.last_mut().unwrap();
 
             for removed_workspace in removed.into_iter().rev() {
-                // Move non-sticky windows to the target workspace.
+                // Move non-pinned windows to the target workspace.
                 for window in removed_workspace.visible_windows().cloned() {
-                    if !window.sticky() {
+                    if !window.pinned() {
                         let location = removed_workspace.window_location(&window).unwrap_or_default();
                         // TODO: need to make sure parents are mapped before children
                         let parent = window.parent();
@@ -1240,7 +1240,7 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
                     }
                 }
                 for window in removed_workspace.minimized_windows().cloned() {
-                    if !window.sticky() {
+                    if !window.pinned() {
                         let location = removed_workspace.minimized_window_location(&window).unwrap_or_default();
                         let bbox = removed_workspace.minimized_window_bbox(&window).unwrap_or_default();
                         target_workspace.add_minimized_window(window, location, bbox);

@@ -292,8 +292,8 @@ pub enum DecorButtonName {
     Menu,
     Shade,
     ShadeToggled,
-    Stick,
-    StickToggled,
+    Pin,
+    PinToggled,
 }
 
 impl DecorButtonName {
@@ -306,8 +306,8 @@ impl DecorButtonName {
             Self::Menu => "menu",
             Self::Shade => "shade",
             Self::ShadeToggled => "shade-toggled",
-            Self::Stick => "stick",
-            Self::StickToggled => "stick-toggled",
+            Self::Pin => "stick",
+            Self::PinToggled => "stick-toggled",
         }
     }
 }
@@ -547,8 +547,8 @@ pub struct DecorationThemeInner {
     menu: Option<ButtonTextures>,
     shade: Option<ButtonTextures>,
     shade_toggled: Option<ButtonTextures>,
-    stick: Option<ButtonTextures>,
-    stick_toggled: Option<ButtonTextures>,
+    pin: Option<ButtonTextures>,
+    pin_toggled: Option<ButtonTextures>,
 }
 
 #[derive(Debug, Clone)]
@@ -644,8 +644,8 @@ impl DecorationTheme {
                 menu: load_button_texture(renderer, theme_path, DecorButtonName::Menu, theme_colors).ok(),
                 shade: load_button_texture(renderer, theme_path, DecorButtonName::Shade, theme_colors).ok(),
                 shade_toggled: load_button_texture(renderer, theme_path, DecorButtonName::ShadeToggled, theme_colors).ok(),
-                stick: load_button_texture(renderer, theme_path, DecorButtonName::Stick, theme_colors).ok(),
-                stick_toggled: load_button_texture(renderer, theme_path, DecorButtonName::StickToggled, theme_colors).ok(),
+                pin: load_button_texture(renderer, theme_path, DecorButtonName::Pin, theme_colors).ok(),
+                pin_toggled: load_button_texture(renderer, theme_path, DecorButtonName::PinToggled, theme_colors).ok(),
             }),
         })
     }
@@ -733,12 +733,12 @@ impl DecorationTheme {
                 .as_ref()
                 .or_else(|| self.inner.shade.as_ref())
                 .map(|t| t.texture_for_state(state, bg_state)),
-            DecorButtonName::Stick => self.inner.stick.as_ref().map(|t| t.texture_for_state(state, bg_state)),
-            DecorButtonName::StickToggled => self
+            DecorButtonName::Pin => self.inner.pin.as_ref().map(|t| t.texture_for_state(state, bg_state)),
+            DecorButtonName::PinToggled => self
                 .inner
-                .stick_toggled
+                .pin_toggled
                 .as_ref()
-                .or_else(|| self.inner.stick.as_ref())
+                .or_else(|| self.inner.pin.as_ref())
                 .map(|t| t.texture_for_state(state, bg_state)),
         }
     }

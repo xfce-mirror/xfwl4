@@ -145,7 +145,7 @@ pub(in crate::core) enum HoverState {
     Maximize,
     Menu,
     Shade,
-    Stick,
+    Pin,
     Titlebar,
     TopLeft,
     Top,
@@ -165,7 +165,7 @@ pub(in crate::core) enum PressedState {
     Maximize,
     Menu,
     Shade,
-    Stick,
+    Pin,
     Titlebar,
     TopLeft,
     Top,
@@ -182,7 +182,7 @@ bitflags::bitflags! {
     pub(in crate::core) struct ButtonToggledStates: u8 {
         const Maximize = (1 << 0);
         const Shade = (1 << 1);
-        const Stick = (1 << 2);
+        const Pin = (1 << 2);
     }
 }
 
@@ -214,7 +214,7 @@ pub(in crate::core) enum DecorationInput {
     Active(bool),
     Maximized(Option<FillMode>),
     Shaded(bool),
-    Sticky(bool),
+    Pinned(bool),
     #[cfg_attr(not(feature = "xwayland"), allow(unused))]
     HideTitlebarWhenMaximized(bool),
     TitlebarButtons(WindowCapabilities),
@@ -830,11 +830,11 @@ impl WindowDecorations {
                                 state.set_window_shaded(&window, is_shaded);
                             });
                         }
-                        PressedState::Stick => {
+                        PressedState::Pin => {
                             let window = window.clone();
-                            let new_is_sticky = !self.button_toggled_states.contains(ButtonToggledStates::Stick);
+                            let new_is_pinned = !self.button_toggled_states.contains(ButtonToggledStates::Pin);
                             state.core.loop_handle.insert_idle(move |state| {
-                                state.set_window_sticky(&window, new_is_sticky);
+                                state.set_window_pinned(&window, new_is_pinned);
                             });
                         }
                         PressedState::Maximize => {
@@ -952,7 +952,7 @@ impl WindowDecorations {
             TitlebarButton::Hide => Some(WindowCapabilities::MINIMIZE),
             TitlebarButton::Maximize => Some(WindowCapabilities::MAXIMIZE),
             TitlebarButton::Close => Some(WindowCapabilities::CLOSE),
-            TitlebarButton::Stick => Some(WindowCapabilities::STICK),
+            TitlebarButton::Pin => Some(WindowCapabilities::PIN),
             TitlebarButton::Menu => Some(WindowCapabilities::WINDOW_MENU),
             TitlebarButton::Shade | TitlebarButton::SideSeparator => None,
         }
@@ -988,7 +988,7 @@ impl WindowDecorations {
                 DirtyFlags::TITLE_TEXT
             }),
             DecorationInput::Shaded(on) => self.set_toggle(ButtonToggledStates::Shade, on).then_some(DirtyFlags::TITLEBAR),
-            DecorationInput::Sticky(on) => self.set_toggle(ButtonToggledStates::Stick, on).then_some(DirtyFlags::TITLEBAR),
+            DecorationInput::Pinned(on) => self.set_toggle(ButtonToggledStates::Pin, on).then_some(DirtyFlags::TITLEBAR),
             DecorationInput::TitlebarButtons(titlebar_buttons) => (self.titlebar_buttons != titlebar_buttons).then(|| {
                 self.titlebar_buttons = titlebar_buttons;
                 DirtyFlags::TITLEBAR
@@ -2026,7 +2026,7 @@ impl WindowElement {
             decorations.update(DecorationInput::Active(self.active()));
             decorations.update(DecorationInput::Maximized(self.maximized_mode()));
             decorations.update(DecorationInput::Shaded(self.shaded()));
-            decorations.update(DecorationInput::Sticky(self.sticky()));
+            decorations.update(DecorationInput::Pinned(self.pinned()));
 
             self.decorations_cell().borrow_mut().replace(decorations);
         }
@@ -2478,14 +2478,14 @@ fn resting_button_state(bg_state: DecorBackgroundState) -> DecorButtonState {
 fn is_button_hover(state: HoverState) -> bool {
     matches!(
         state,
-        HoverState::Close | HoverState::Hide | HoverState::Maximize | HoverState::Menu | HoverState::Shade | HoverState::Stick
+        HoverState::Close | HoverState::Hide | HoverState::Maximize | HoverState::Menu | HoverState::Shade | HoverState::Pin
     )
 }
 
 fn is_button_pressed(state: PressedState) -> bool {
     matches!(
         state,
-        PressedState::Close | PressedState::Hide | PressedState::Maximize | PressedState::Menu | PressedState::Shade | PressedState::Stick
+        PressedState::Close | PressedState::Hide | PressedState::Maximize | PressedState::Menu | PressedState::Shade | PressedState::Pin
     )
 }
 
@@ -2497,7 +2497,7 @@ impl From<TitlebarButton> for HoverState {
             TitlebarButton::Maximize => Self::Maximize,
             TitlebarButton::Menu => Self::Menu,
             TitlebarButton::Shade => Self::Shade,
-            TitlebarButton::Stick => Self::Stick,
+            TitlebarButton::Pin => Self::Pin,
             TitlebarButton::SideSeparator => unreachable!(),
         }
     }
@@ -2511,7 +2511,7 @@ impl From<TitlebarButton> for PressedState {
             TitlebarButton::Maximize => Self::Maximize,
             TitlebarButton::Menu => Self::Menu,
             TitlebarButton::Shade => Self::Shade,
-            TitlebarButton::Stick => Self::Stick,
+            TitlebarButton::Pin => Self::Pin,
             TitlebarButton::SideSeparator => unreachable!(),
         }
     }
@@ -2525,8 +2525,8 @@ impl From<(TitlebarButton, ButtonToggledStates)> for DecorButtonName {
             TitlebarButton::Close => Self::Close,
             TitlebarButton::Maximize if toggled.contains(ButtonToggledStates::Maximize) => Self::MaximizeToggled,
             TitlebarButton::Maximize => Self::Maximize,
-            TitlebarButton::Stick if toggled.contains(ButtonToggledStates::Stick) => Self::StickToggled,
-            TitlebarButton::Stick => Self::Stick,
+            TitlebarButton::Pin if toggled.contains(ButtonToggledStates::Pin) => Self::PinToggled,
+            TitlebarButton::Pin => Self::Pin,
             TitlebarButton::Shade if toggled.contains(ButtonToggledStates::Shade) => Self::ShadeToggled,
             TitlebarButton::Shade => Self::Shade,
             TitlebarButton::SideSeparator => unreachable!(),
@@ -2541,7 +2541,7 @@ impl From<(TitlebarButton, DecorBackgroundState, HoverState, PressedState)> for 
             TitlebarButton::Hide => (HoverState::Hide, PressedState::Hide),
             TitlebarButton::Close => (HoverState::Close, PressedState::Close),
             TitlebarButton::Maximize => (HoverState::Maximize, PressedState::Maximize),
-            TitlebarButton::Stick => (HoverState::Stick, PressedState::Stick),
+            TitlebarButton::Pin => (HoverState::Pin, PressedState::Pin),
             TitlebarButton::Shade => (HoverState::Shade, PressedState::Shade),
             TitlebarButton::SideSeparator => unreachable!(),
         };

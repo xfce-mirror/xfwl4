@@ -424,7 +424,7 @@ impl WindowElement {
         capabilities.set(WindowCapabilities::FULLSCREEN, !minimized);
         capabilities.set(WindowCapabilities::ABOVE | WindowCapabilities::BELOW, regular_focusable);
         capabilities.set(
-            WindowCapabilities::CHANGE_WORKSPACE | WindowCapabilities::STICK | WindowCapabilities::WINDOW_MENU,
+            WindowCapabilities::CHANGE_WORKSPACE | WindowCapabilities::PIN | WindowCapabilities::WINDOW_MENU,
             real_toplevel,
         );
         capabilities.set(WindowCapabilities::MOVE, geometry_changeable);
@@ -491,7 +491,7 @@ impl WindowElement {
         self.props().is_shaded
     }
 
-    pub fn sticky(&self) -> bool {
+    pub fn pinned(&self) -> bool {
         self.props().workspace_loc == WorkspaceLocation::All
     }
 
@@ -638,7 +638,7 @@ impl WindowElement {
             state |= WindowState::SHADED;
         }
         if props.workspace_loc == WorkspaceLocation::All {
-            state |= WindowState::STICKY;
+            state |= WindowState::PINNED;
         }
         if props.urgent.demands_attention {
             state |= WindowState::DEMANDS_ATTENTION;

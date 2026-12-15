@@ -169,7 +169,7 @@ bitflags::bitflags! {
         const MAXIMIZED_VERTICAL = (1 << 2);
         const MAXIMIZED_HORIZONTAL = (1 << 3);
         const SHADED = (1 << 4);
-        const STICKY = (1 << 5);
+        const PINNED = (1 << 5);
         const FULLSCREEN = (1 << 6);
         const SKIP_TASKBAR = (1 << 7);
         const SKIP_PAGER = (1 << 8);
@@ -208,7 +208,7 @@ bitflags::bitflags! {
         const MOVE = (1 << 4);
         const RESIZE = (1 << 5);
         const SHADE = (1 << 6);
-        const STICK = (1 << 7);
+        const PIN = (1 << 7);
         const CHANGE_WORKSPACE = (1 << 8);
         const ABOVE = (1 << 9);
         const BELOW = (1 << 10);

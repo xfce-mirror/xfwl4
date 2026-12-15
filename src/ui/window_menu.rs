@@ -46,7 +46,7 @@ pub enum WindowMenuAction {
     StackBelow,
     ToggleShade,
     Fullscreen,
-    ToggleSticky,
+    TogglePinned,
     MoveToWorkspace(u32),
     MoveToOutput(Direction),
     Close,
@@ -83,7 +83,7 @@ pub fn create_menu<F>(
     stacking_state: StackingState,
     shaded: Option<bool>,
     fullscreen: Option<bool>,
-    sticky: bool,
+    pinned: bool,
     current_workspace: Option<u32>,
     workspace_names: Vec<String>,
     adjacent_outputs: Vec<Direction>,
@@ -251,16 +251,16 @@ where
 
     menu.append(&gtk::SeparatorMenuItem::new());
 
-    let sticky = gtk::CheckMenuItem::builder()
+    let pinned = gtk::CheckMenuItem::builder()
         .label(gettext("Always on _Visible Workspace"))
         .use_underline(true)
-        .active(sticky)
+        .active(pinned)
         .build();
-    menu.append(&sticky);
-    sticky.connect_activate(clone!(
+    menu.append(&pinned);
+    pinned.connect_activate(clone!(
         #[strong]
         action_callback,
-        move |_| action_callback(WindowMenuAction::ToggleSticky)
+        move |_| action_callback(WindowMenuAction::TogglePinned)
     ));
 
     let move_workspace = gtk::MenuItem::builder()
