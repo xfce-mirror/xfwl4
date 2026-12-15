@@ -1018,6 +1018,15 @@ impl WindowElement {
         bbox.loc += self.decorations_offset();
         bbox
     }
+
+    pub(in crate::core) fn surface_geometry(&self) -> Rectangle<i32, Logical> {
+        let geometry = SpaceElement::geometry(&self.0);
+        match self.0.underlying_surface() {
+            WindowSurface::Wayland(_) => Rectangle::new(geometry.loc + self.decorations_offset(), geometry.size),
+            #[cfg(feature = "xwayland")]
+            WindowSurface::X11(_) => Rectangle::new(self.decorations_offset(), geometry.size),
+        }
+    }
 }
 
 impl IsAlive for WindowElement {
@@ -1328,15 +1337,19 @@ impl SpaceElement for WindowElement {
         let output_rect = Rectangle::new(overlap.loc + outer_bbox.loc, overlap.size);
         let surface_bbox = self.surface_bbox();
 
-        let message = if let Some(surface_overlap) = output_rect.intersection(surface_bbox) {
+        if let Some(surface_overlap) = output_rect.intersection(surface_bbox) {
             let inner_overlap = Rectangle::new(surface_overlap.loc - surface_bbox.loc, surface_overlap.size);
             SpaceElement::output_enter(&self.0, output, inner_overlap);
+        } else {
+            SpaceElement::output_leave(&self.0, output);
+        }
+
+        let message = if output_rect.intersection(self.surface_geometry()).is_some() {
             WindowOutputChangeEvent::Added {
                 window: self.clone(),
                 outputs: vec![output.clone()],
             }
         } else {
-            SpaceElement::output_leave(&self.0, output);
             WindowOutputChangeEvent::Removed {
                 window: self.clone(),
                 outputs: vec![output.clone()],
