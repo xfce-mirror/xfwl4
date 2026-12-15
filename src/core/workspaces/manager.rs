@@ -871,12 +871,11 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
                             workspace.set_window_fullscreen(window, &output);
                         }
                     }
+                    true
                 }
 
-                WorkspaceLocation::All => (),
+                WorkspaceLocation::All => false,
             }
-
-            true
         } else {
             false
         }
