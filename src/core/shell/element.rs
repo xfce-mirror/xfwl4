@@ -1012,6 +1012,12 @@ impl WindowElement {
             WindowSurface::X11(_) => Vec::new(),
         }
     }
+
+    fn surface_bbox(&self) -> Rectangle<i32, Logical> {
+        let mut bbox = SpaceElement::bbox(&self.0);
+        bbox.loc += self.decorations_offset();
+        bbox
+    }
 }
 
 impl IsAlive for WindowElement {
@@ -1318,12 +1324,27 @@ impl SpaceElement for WindowElement {
         }
     }
     fn output_enter(&self, output: &Output, overlap: Rectangle<i32, Logical>) {
-        SpaceElement::output_enter(&self.0, output, overlap);
-        if let Some(tx) = self.0.user_data().get::<Sender<WindowOutputChangeEvent>>() {
-            let _ = tx.send(WindowOutputChangeEvent::Added {
+        let outer_bbox = self.bbox();
+        let output_rect = Rectangle::new(overlap.loc + outer_bbox.loc, overlap.size);
+        let surface_bbox = self.surface_bbox();
+
+        let message = if let Some(surface_overlap) = output_rect.intersection(surface_bbox) {
+            let inner_overlap = Rectangle::new(surface_overlap.loc - surface_bbox.loc, surface_overlap.size);
+            SpaceElement::output_enter(&self.0, output, inner_overlap);
+            WindowOutputChangeEvent::Added {
                 window: self.clone(),
                 outputs: vec![output.clone()],
-            });
+            }
+        } else {
+            SpaceElement::output_leave(&self.0, output);
+            WindowOutputChangeEvent::Removed {
+                window: self.clone(),
+                outputs: vec![output.clone()],
+            }
+        };
+
+        if let Some(tx) = self.0.user_data().get::<Sender<WindowOutputChangeEvent>>() {
+            let _ = tx.send(message);
         }
     }
     fn output_leave(&self, output: &Output) {
