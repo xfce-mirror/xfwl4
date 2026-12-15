@@ -912,7 +912,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         layout: WindowLayout,
         output: &Output,
         output_geom: Rectangle<i32, Logical>,
-    ) -> Option<Vec<Output>> {
+    ) -> Option<()> {
         let zone = self.output_window_area(output, output_geom);
 
         window.clear_resize_state();
@@ -984,7 +984,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     self.relocate_window(window, geometry.loc);
                 }
 
-                Some(self.core.workspace_manager.output_under(geometry.loc.to_f64()).cloned().collect())
+                Some(())
             } else {
                 None
             }
@@ -1710,6 +1710,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             } = current_output_and_rect;
             let current_zone_rect = self.output_window_area(&current_output, current_output_rect);
             let new_zone_rect = self.output_window_area(&new_output, new_output_rect);
+            let outputs_before = self.core.workspace_manager.surface_outputs_for_window(window);
 
             let moved = if window.minimized() {
                 self.core
@@ -1732,14 +1733,25 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             };
 
             if moved {
+                let outputs_after = self.core.workspace_manager.surface_outputs_for_window(window);
+                let outputs_added = outputs_after
+                    .iter()
+                    .filter(|output| !outputs_before.contains(output))
+                    .cloned()
+                    .collect();
+                let outputs_removed = outputs_before
+                    .iter()
+                    .filter(|output| !outputs_after.contains(output))
+                    .cloned()
+                    .collect();
                 self.core.set_pointer_focus_dirty();
                 self.core.queue_window_session_sync(window);
                 self.core.toplevel_changed(
                     window,
                     ToplevelChangedInput {
                         state: Some(window.state()),
-                        outputs_added: vec![new_output],
-                        outputs_removed: vec![current_output],
+                        outputs_added,
+                        outputs_removed,
                         ..Default::default()
                     },
                 );

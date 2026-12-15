@@ -774,6 +774,32 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
             .unwrap_or_else(Vec::new)
     }
 
+    pub fn surface_outputs_for_window(&self, window: &WindowElement) -> Vec<Output> {
+        self.workspaces
+            .iter()
+            .find_map(|workspace| {
+                let geometry = window.surface_geometry();
+                let location = workspace
+                    .window_location(window)
+                    .or_else(|| workspace.minimized_window_geometry(window).map(|geom| geom.loc));
+                let outputs = if geometry.size.w > 0
+                    && geometry.size.h > 0
+                    && let Some(location) = location
+                {
+                    let rect = Rectangle::new(location + geometry.loc, geometry.size);
+                    workspace
+                        .outputs()
+                        .filter(|output| workspace.output_geometry(output).is_some_and(|geom| geom.overlaps(rect)))
+                        .cloned()
+                        .collect::<Vec<_>>()
+                } else {
+                    workspace.outputs_for_window(window)
+                };
+                (!outputs.is_empty()).then_some(outputs)
+            })
+            .unwrap_or_else(Vec::new)
+    }
+
     pub fn workspace_for_window_with_index(&self, window: &WindowElement) -> Option<(u32, &Workspace)> {
         if self
             .active_workspace()

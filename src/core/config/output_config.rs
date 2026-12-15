@@ -719,11 +719,13 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             for window in windows {
                 self.core.workspace_manager.translate_minimized_window(&window, delta);
                 self.core.queue_window_session_sync(&window);
+                let outputs = self.core.workspace_manager.surface_outputs_for_window(&window);
+                let outputs = if outputs.is_empty() { vec![target_output.clone()] } else { outputs };
                 self.core.toplevel_changed(
                     &window,
                     ToplevelChangedInput {
                         outputs_removed: vec![removed_output.clone()],
-                        outputs_added: vec![target_output.clone()],
+                        outputs_added: outputs,
                         ..Default::default()
                     },
                 );
@@ -884,7 +886,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             let mut relayout_windows: Vec<(WindowElement, WindowLayout, Output, Rectangle<i32, Logical>)> = Vec::new();
             let mut orphaned_windows = Vec::new();
             let mut untile_windows = Vec::new();
-            let mut added_outputs = Vec::new();
+            let mut added_windows = Vec::new();
             let mut removed_outputs = Vec::new();
 
             for window in &affected {
@@ -919,8 +921,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
             for (window, layout, output, output_geom) in relayout_windows.into_iter() {
                 match self.apply_anchored_layout(&window, layout, &output, output_geom) {
-                    Some(new_outputs) if !new_outputs.is_empty() => added_outputs.push((window, new_outputs)),
-                    Some(_) => (),
+                    Some(()) => added_windows.push(window),
                     None => untile_windows.push(window),
                 }
             }
@@ -955,14 +956,17 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 );
             }
 
-            for (window, outputs_added) in added_outputs {
-                self.core.toplevel_changed(
-                    &window,
-                    ToplevelChangedInput {
-                        outputs_added,
-                        ..Default::default()
-                    },
-                );
+            for window in added_windows {
+                let outputs_added = self.core.workspace_manager.surface_outputs_for_window(&window);
+                if !outputs_added.is_empty() {
+                    self.core.toplevel_changed(
+                        &window,
+                        ToplevelChangedInput {
+                            outputs_added,
+                            ..Default::default()
+                        },
+                    );
+                }
             }
         }
     }
@@ -980,7 +984,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let outputs = self.core.outputs_config.outputs();
         self.core
             .workspace_manager
-            .outputs_for_window(window)
+            .surface_outputs_for_window(window)
             .into_iter()
             .next()
             .and_then(|output| {

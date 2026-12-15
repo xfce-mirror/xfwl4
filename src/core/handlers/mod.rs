@@ -72,7 +72,6 @@ use smithay::{
             protocol::{wl_output::WlOutput, wl_shm, wl_surface::WlSurface},
         },
     },
-    utils::Rectangle,
     wayland::{
         commit_timing::CommitTimingManagerState,
         cursor_shape::CursorShapeManagerState,
@@ -309,34 +308,11 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
             + XfceForeignToplevelHandler
             + Dispatch<XfceForeignToplevelHandleV1, ToplevelHandleData>,
     {
-        let (workspace_id, outputs, surface_rect) =
-            self.workspace_manager
-                .workspace_for_window_mut(window)
-                .map_or((None, Vec::new(), None), |workspace| {
-                    workspace.refresh();
-                    let id = workspace.id().to_owned();
-                    let outputs = workspace.outputs_for_window(window);
-                    let geometry = window.surface_geometry();
-                    let surface_rect = workspace
-                        .window_location(window)
-                        .or_else(|| workspace.minimized_window_geometry(window).map(|geom| geom.loc))
-                        .filter(|_| geometry.size.w > 0 && geometry.size.h > 0)
-                        .map(|location| Rectangle::new(location + geometry.loc, geometry.size));
-                    (Some(id), outputs, surface_rect)
-                });
-
-        let outputs = if let Some(rect) = surface_rect {
-            outputs
-                .into_iter()
-                .filter(|output| {
-                    self.workspace_manager
-                        .output_geometry(output)
-                        .is_some_and(|geom| geom.overlaps(rect))
-                })
-                .collect::<Vec<_>>()
-        } else {
-            outputs
-        };
+        let workspace_id = self.workspace_manager.workspace_for_window_mut(window).map(|workspace| {
+            workspace.refresh();
+            workspace.id().to_owned()
+        });
+        let outputs = self.workspace_manager.surface_outputs_for_window(window);
         let outputs = if outputs.is_empty() {
             self.workspace_manager.outputs().next().cloned().into_iter().collect()
         } else {
