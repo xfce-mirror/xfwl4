@@ -1,3 +1,255 @@
+4.21.2 (2026-12-16)
+======
+- Do a better job of finding preferred output for a window
+- Factor out the "surface geom" code and use it in more places
+- Use only client-visible regions for foreign toplevel output membership
+- Fix wl_surface.enter/leave including SSD extents
+- Fix the move_window_by_index() return val when window is pinned
+- Rename references to "sticky" to "pinned"
+- Fix build on non-Linux
+- Use the new hit-testing code to decide on the scroll-workspaces feature
+- x11: don't relocate on configure_notify unless it's current
+- x11: don't send a configure if the last-sent configure was the same
+- Offset space location with space element geom when hit testing
+- Re-advertise output_enter on workspace group handles on wl_output bind
+- Re-advertise output_enter on foreign toplevel handles at wl_output bind
+- Fix deadlock when moving window between workspaces
+- Fix fullscreen stacking when focus is on a window on another output
+- Update README
+- Don't build winit and x11 backends by default
+- Fix wrong window geometry used on pointer constraint removal
+- Ignore SSDs in surface_under for non-TOPLEVEL queries
+- Remove freedesktop-icons dependency
+- Add my own icon theme impl
+- Bump smithay to 71871342a0f2be10df835483c388ef4b3d82e0e5
+- Wire up new TabletPad Button, Ring, and Strip events
+- Bump smithay to 7051f407f30112c44911d386c1adcde802191bf7
+- Release keys and clear suppressed keys on udev session pause
+- Resend modifiers to the focused client when grabs are unset
+- Use smithay's new key repeat functionality
+- Use configured ActivateAction in xdg-activation handler
+- Remove toplevel icon size refresh on tabwin config changes
+- Scale the icon sizes we advertise to xdg_toplevel_icon clients
+- Drop rayon in favor of my own simple thread pool impl
+- Fix scale_aspect() not always avoiding resizing when it doesn't need to
+- Downgrade serde to 1.0.228
+- Bump pin-project-lite to 0.2.19
+- Avoid rescaling icons after loading/rasterizing
+- Disable ctrl+alt+backspace while the session is locked
+- Set logind's session LockedHint on session lock/unlock
+- Display a placeholder message if the session lock client crashes
+- Simplify setup for logind unlock watcher
+- Remove name owner check for logind
+- Recover orphaned session locks through logind
+- Add focus/render stacking test client
+- Hoist grabbed popup tree to the top of the stack
+- Don't focus a new window that's under a fullscreen window
+- Set policy for rejecting fullscreen when popup grabs are active
+- Handle fullscreen properly when moving windows between workspaces
+- Reject popup grabs for windows under fullscreen windows
+- Refactor, fix, and unify rendering order and hit testing order
+- Move window menu anchor to System stacking layer
+- Remove the "egl" feature
+- Use private socket pairs for the UI process' Wayland connections
+- Reapply anchored layouts after _NET_FRAME_EXTENTS update
+- Re-set _NET_FRAME_EXTENTS when exiting anchored layouts
+- Provide an explicit OutputModeSource when enabling a connector
+- Fix build with xwayland disabled
+- Clean up the window clients set when toplevels are destroyed
+- Fix channel order of Wayland window icons
+- x11: use client origin and not frame origin in configure requests
+- DRY up display init a bit and add extra logging
+- Write new workspace name to xfconf when appending to the end
+- When workspace names are reset in xfconf, set the default names
+- Fix sends of SyncPoint::is_reached test
+- Generate fallback workspace names if xfconf property is reset
+- Mark fallback workspace name strings as translatable
+- Remove unneded debugging
+- Handle sync fences more efficiently
+- Queue workspace create/remove requests until commit
+- Implement ext_workspace create & remove workspace
+- Unconditionally set XFCE4_SESSION_COMPOSITOR
+- Use new current_keyboard_focus() helper where appropriate
+- Fix focus management around layer-surface map and unmap
+- Quick cleanup in ensure_layer_initial_configure()
+- Don't handle (most) keybindings when a grab is active
+- Install icon for Wayland session .desktop file
+- Wait for VT to become active before starting compositor
+- Make the NOTIFY_FD write safer
+- Set GDK_BACKEND, QT_QPA_PLATFORM, and CLUTTER_BACKEND if unset
+- Remove (most) special-casing for system dialogs
+- Guard against integer overflow in stacking serial code
+- Update window serials when restacking parent/child windows
+- Parent "Application Not Responding" dialog to the unresponsive window
+- Bump smithay to 46643d204d61eef18bfb17faa814559af70504ed
+- Place system dialogs below overlay windows
+- Add xdg toplevel initial state test client
+- Fix weird placement of mod decls
+- Track pending minimize, maximize, and fullscreen for pre-map windows
+- Include pre-fullscreen layout in window state bits
+- Treat maximized/tiled and fullscreen as independent in window restore
+- Rename ShellState::pending_windows to pending_xdg_toplevels
+- Support xfce-foreign-toplevel-mangement-v1 iface version 2
+- Send missing xfce_output_management finished events
+- Inline create_and_send_head to XfceHead::send_initial
+- Move create_and_send_mode as an associated function on WlrMode
+- Inline create_and_send_head into WlrHead::send_initial
+- Remove unused gl_generator build dep
+- Bump rustix to 1.1.6 due to security advisory
+- I18n: Update po/LINGUAS list
+- Bump renderdoc to 0.12.x
+- Bump smithay to d09642ccba702c772f9a4837b78c63ce7f14229d
+- Update smithay to 65aa86fa5236e41775c313408102a5d5c2d1e2ca
+- Don't double-track layer-shell popups
+- Don't try to parse dbus abstract socket name on non-Linux
+- Update tokio; security advisory
+- Work around two issues with xdg_activation
+- Mint an activation token for commands launched by keybind
+- Avoid warning when titlebar extents is zero-sized
+- Avoid flicker on other outputs when changing modes
+- Avoid flicker/black screens on output enable/disable
+- Fix crash on some titlebar double-click actions
+- Remove extra indirection for WindowState/WindowDecorations
+- Ensure decorations have correct window size and scale before placement
+- Minor dep updates
+- Bump syn and prettyplease build-deps
+- Drop `uuid` crate dep
+- Move dependency decls into [workspace.dependencies]
+- Make the shadow cache global
+- Warm up the icon theme and pango/cairo on startup
+- Redo drop shadows again
+- Skip SSD layout recalc on window icon invalidation
+- Add a global cache of window icons
+- Fix non-propagation of icon theme changes
+- Make the XPM parser even more lenient of broken XPM files
+- Fix typo in comment
+- Show find-pointer overlay on >1 output when overlapping
+- Position find-cursor overlay properly on the non-(0,0) output
+- Add a few icons to the window menu
+- Remove unneeded xfsm-client-dbus.xml
+- Redesign the xdg-session-management-v1 implementation
+- Use CalloopChildSource for the session app
+- Flush toplevel WM property changes on quit
+- Make tabwin appearance up to 3x faster or so
+- Improve heuristic around guessing if a client draws its own shadow
+- Negate shadow deltas for SSD windows
+- Decrease tabwin popup latency by optimizing window previews
+- Implement find-cursor functionality
+- Fetch env vars from xfce4-session when it starts up
+- Use dbus-run-session rather than spawning dbus-daemon ourselves
+- Don't unsafely set WAYLAND_DISPLAY and DISPLAY
+- Ignore system-layer windows when updating stacking serials
+- Re-exec xfwl4 to run the UI process
+- Bump smithay to 904d3bdaf3664cb1ffe12ce7db849c47187727f6#904d3bda
+- Turn OutputConfigChange into an enum
+- Don't fail to enable an output when no mode is provided
+- Defer output config changes when session is inactive
+- Guess at whether the client is drawing drop shadows
+- Fix shadow positioning
+- Record the pre-fullscreen window layout and restore back into it
+- Refactor the maximize & tile code
+- Explicitly restore saved_geom in unmaximize/untile/unfullscreen
+- Move src/core/util/color_ops.rs to src/ui/
+- Remove references to crate::core from crate::protocols
+- Fix missing closing paren in README
+- Add tiling states to WindowState and eliminate tile_mode in session data
+- Implement session management
+- Fix init failures on GPUs with separate render and card devices
+- Prevent window-menu state desync/races between compositor and UI
+- Move update_window_decorations_scale() to src/core/shell/ssd.rs
+- Send X11 ConfigureNotify to windows when relocating in the workspace
+- I18n: Update po/LINGUAS list
+- I18n: Update po/LINGUAS list
+- ignore parent window if it is not mapped in the same workspace
+- Schedule render on pre-commit when commit-timing timestamp present
+- Make sure the compositor sees windows size on first real buffer commit
+- Accept client's requested decoration mode
+- Bump smithay to d33a9c98fbd4d0ddd85315f93d436747bf3393a6
+- Make workspace IDs persist across runs
+- Guard window menu terminal requests with a liveness check
+- Make ObjectExtExt::property_safe() actually safe
+- Fix Rc cycle in KeyboardShortcutsConfig
+- Fix GtkWindow leak in theme colors collector
+- Fix UI process GtkSettings sync
+- Fix test-clients
+- Bump xfce4-rs to 0.3, gtk-rs-core to 0.22, and gtk3-rs to 0.19
+- General dep updates
+- Bump smithay to 13738f8f2cc18224c229e7e8309ccdaa34e92e2a
+- Simplify current focus check in placement code
+- Fix new clippy warnings
+- DRY up finding window elements for X11 surfaces/window IDs
+- Refactor X11 client message handling
+- Use new WmWindowProperty::Other notifier for X11 prop changes
+- Bump smithay to 28c8e0fad905f3e7d01c2446fb60d26659071684
+- Bump chacha20 dep (upstream bugfix)
+- Rename `debug` feature to `debug-rendering`
+- Move XPM color table sorting assert to a test
+- Don't panic when formatting a malformed XPM color name
+- Don't panic on OutputDamageTrackerError::OutputNoMode
+- Do FFI cstr->str conversions at compile time
+- Rewrite some trivial unwrap() code
+- Don't panic on missing output geom during render
+- Don't crash UI process on missing/invalid style property
+- Don't panic on missing WindowElement UserOpacity
+- Don't panic on missing SurfaceData
+- Don't panic on missing pointer constraint
+- Don't panic on invalid wl_seat passed from client
+- Don't panic on any render failures
+- Don't panic when the log formatter can't format a datetime
+- Delete From<PointerFocusTarget> impl for WlSurface
+- Avoid panic when a DRM node with active leases goes away
+- Don't panic on DRM reset failure
+- Allow dispatch_clients failure to propagate through the main loop
+- Rework how layer surfaces are handled on output enable/disable
+- Defer map for layer surfaces when there are no outputs
+- Fix clippy failures in my XPM changes
+- Don't panic on failed X11Surface::set_mapped call
+- Fix possible panic in cursor loading code
+- Clean up some early returns in the XPM parsing committed
+- Remove some more early returns, in core
+- Remove some early returns in the udev backend
+- Clean up some more early returns in input_handler.rs
+- Clean up early returns in update_keyboard_focus()
+- Fix layer-shell input issues
+- Avoid panic when a client commits a buffer for an unmapped surface
+- Use a cargo wrapper script instead of a meson install script
+- Support cross-compile through the meson build
+- Set more env vars on startup
+- Implement screen margins
+- Fix clippy warning
+- Update deps
+- MSRV -> 1.90.0
+- Track expected next render time in Idle, and throttle render scheduling
+- Only schedule render if "animated" cursor actually has >1 frame
+- Fully enable lazy rendering
+- Don't send frame events to most clients when session is locked
+- Schedule renders for animated cursors
+- Schedule a render after any commit timing deadline
+- Add schedule_render() calls everywhere it's needed
+- Refactor resize cleanup
+- Downgrade smol_str to 0.3.2
+- Add infrastructure for lazy rendering
+- Introduce RepaintState into the udev backend's renderer
+- Clean up vblank and repaint sources when dropping surface
+- Rename BackendData -> DrmNodeData
+- Store pending kde_decoration mode when WindowElement not available
+- Implement ext-data-control-v1
+- Remove dockerfiles
+- Bump smithay to 4cf0b62028039661477d482ec4758b687d8f4392
+- Improve ext-session-lock impl
+- Bump `rand` crate to 0.10
+- Bump xfce4-kbd-private to 0.2.2
+- Bump smithay to fea33c8f163a8bf820f1ce97947fbff44747e55d
+- Bump smithay to 8fee91cd0ed89913f8a09df70370acb59bba221d
+- Bump smithay to a12d486ba56110f9462ff47eaea364446f54c612
+- Bump smithay to 52a5b18004617e620ac14dec7718180abcf23d70
+- Translation Updates:
+  Albanian, Arabic, Basque, Bulgarian, Catalan, Chinese (China), Czech,
+  Dutch, Estonian, French, German, Greek, Hungarian, Indonesian,
+  Japanese, Korean, Lao, Latin, Latvian, Malayalam, Occitan (post
+  1500), Portuguese, Romanian, Russian, Serbian, Spanish, Swedish,
+  Turkish
+
 4.21.1 (2026-08-10)
 ======
 - Add RUSTSEC-2026-0244 to deny.toml ignore list
