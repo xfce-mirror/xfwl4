@@ -266,6 +266,38 @@ impl Workspace {
         self.space.element_geometry(window)
     }
 
+    pub fn preferred_output_for_window(&self, window: &WindowElement) -> Option<Output> {
+        let geometry = self.window_geometry(window).or_else(|| self.minimized_window_geometry(window));
+
+        geometry.and_then(|geometry| {
+            let midpoint = Point::<f64, Logical>::from((
+                geometry.loc.x as f64 + geometry.size.w as f64 / 2.,
+                geometry.loc.y as f64 + geometry.size.h as f64 / 2.,
+            ));
+            let outputs = self
+                .space
+                .outputs()
+                .filter_map(|output| self.space.output_geometry(output).map(|output_geom| (output.clone(), output_geom)))
+                .collect::<Vec<_>>();
+
+            outputs
+                .iter()
+                .find(|(_, output_geom)| output_geom.to_f64().contains(midpoint))
+                .map(|(output, _)| output.clone())
+                .or_else(|| {
+                    outputs
+                        .iter()
+                        .filter_map(|(output, output_geom)| {
+                            output_geom
+                                .intersection(geometry)
+                                .map(|overlap| (output, i64::from(overlap.size.w) * i64::from(overlap.size.h)))
+                        })
+                        .max_by_key(|(_, area)| *area)
+                        .map(|(output, _)| output.clone())
+                })
+        })
+    }
+
     pub fn outputs_for_window(&self, window: &WindowElement) -> Vec<Output> {
         let outputs = self.space.outputs_for_element(window);
         if !outputs.is_empty() {

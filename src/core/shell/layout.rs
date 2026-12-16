@@ -270,7 +270,7 @@ pub fn output_and_geom_for_anchored_layout<BackendData: Backend + 'static>(
     anchor
         .and_then(|p| workspace_manager.output_under(p).next().cloned())
         .or_else(|| window.props().anchored_output.as_ref().and_then(|weak| weak.upgrade()))
-        .or_else(|| workspace_manager.outputs_for_window(window).first().cloned())
+        .or_else(|| workspace_manager.preferred_output_for_window(window))
         .or_else(|| workspace_manager.outputs().next().cloned())
         .and_then(|output| workspace_manager.output_geometry(&output).map(|geom| (output, geom)))
 }

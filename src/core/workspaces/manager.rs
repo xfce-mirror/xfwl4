@@ -764,6 +764,11 @@ impl<BackendData: Backend + 'static> WorkspaceManager<BackendData> {
         })
     }
 
+    pub fn preferred_output_for_window(&self, window: &WindowElement) -> Option<Output> {
+        self.workspace_for_window(window)
+            .and_then(|workspace| workspace.preferred_output_for_window(window))
+    }
+
     pub fn outputs_for_window(&self, window: &WindowElement) -> Vec<Output> {
         self.workspaces
             .iter()

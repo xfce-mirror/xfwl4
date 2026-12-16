@@ -428,17 +428,12 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             && !window.maximized()
             && let Some(workspace) = self.core.workspace_manager.workspace_for_window(window)
             && let Some(geom) = workspace.window_geometry(window)
-            && let Some(output_geometry) = {
-                let center = Point::<_, Logical>::new(geom.loc.x + (geom.size.w / 2), geom.loc.y + (geom.size.h / 2));
-                workspace
-                    .outputs_for_window(window)
-                    .iter()
-                    .filter_map(|output| {
-                        let output_geom = self.core.workspace_manager.output_geometry(output)?;
-                        Some((output_geom, self.output_window_area(output, output_geom)))
-                    })
-                    .find_map(|(output_geom, zone)| output_geom.contains(center).then_some(zone))
-            }
+            && let Some(output) = workspace.preferred_output_for_window(window)
+            && let Some(output_geometry) = self
+                .core
+                .workspace_manager
+                .output_geometry(&output)
+                .map(|output_geom| self.output_window_area(&output, output_geom))
         {
             let content_size = if let Some(decorations) = window.decorations() {
                 let e = decorations.decorations_extents();
