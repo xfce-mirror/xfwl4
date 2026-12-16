@@ -1,3 +1,8 @@
+4.21.3 (2026-12-16)
+======
+- Bump smithay to 82b88fd40dfe0c15bf2823d20964082911909d1c
+
+
 4.21.2 (2026-12-16)
 ======
 - Do a better job of finding preferred output for a window
