@@ -220,10 +220,10 @@ impl SessionState {
                                 toplevel_data.last_seen = now_msec;
                                 true
                             } else {
-                                now_msec.saturating_sub(toplevel_data.last_seen) > SESSION_DATA_EXPIRATION.as_millis() as u64
+                                now_msec.saturating_sub(toplevel_data.last_seen) <= SESSION_DATA_EXPIRATION.as_millis() as u64
                             }
                         });
-                        true
+                        !session_data.toplevels.is_empty()
                     }
                 });
             }
