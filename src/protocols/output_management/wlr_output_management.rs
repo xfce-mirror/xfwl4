@@ -616,7 +616,7 @@ where
         match request {
             Request::CreateConfiguration { id, serial } => {
                 let instance = data_init.init(id, GlobalData);
-                if serial != state.wlr_output_management_state().cur_config_serial.into() {
+                if Serial::from(serial) != state.wlr_output_management_state().cur_config_serial {
                     instance.cancelled();
                 } else {
                     let config = WlrOutputConfiguration {
