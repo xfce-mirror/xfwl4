@@ -197,6 +197,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             window.props().flags |= WindowFlags::NO_CYCLE;
             self.set_window_stacking_layer(window, WindowStackingLayer::System);
             self.new_window(window.clone(), new_location, true, None);
+            self.set_window_pinned(window, true);
             window.set_activate(true);
 
             self.core.cycling_state.tabwin_window = Some(window.clone());
