@@ -74,8 +74,8 @@ use smithay::{
     xwayland::{
         X11Surface, X11Wm, XwmHandler,
         xwm::{
-            MwmDecorationsHint, MwmFunctionsHint, MwmInputMode, PingError, Reorder, ResizeEdge as X11ResizeEdge, WmWindowProperty,
-            WmWindowType, XwmId,
+            MwmDecorationsHint, MwmFunctionsHint, MwmInputMode, PingError, Reorder, ResizeEdge as X11ResizeEdge, SpaceAssignment,
+            WmWindowProperty, WmWindowType, XwmId,
         },
     },
 };
@@ -182,12 +182,18 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
             let content_size = x11_window_content_size(&surface);
 
             let output = self.output_for_new_window(None);
+            let (workspace_index, is_pinned) = match surface.space_assignment() {
+                Some(SpaceAssignment::Single(num)) => (Some(num), false),
+                Some(SpaceAssignment::All) => (None, true),
+                None => (None, false),
+            };
+
             let StackResult {
                 location,
                 allow_activate,
                 needs_attention,
             } = self.stack_new_window(&window, surface.is_hidden(), surface.is_fullscreen(), output.as_ref());
-            self.place_window(&window, content_size, location, allow_activate, output);
+            self.place_window(&window, content_size, location, allow_activate, output, workspace_index);
 
             if needs_attention {
                 self.set_window_urgent_state(&window, true);
@@ -211,7 +217,7 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
             if surface.is_shaded() {
                 self.set_window_shaded(&window, true);
             }
-            if self.core.xwayland_state.window_is_pinned(&window) {
+            if is_pinned {
                 self.set_window_pinned(&window, true);
             }
             if surface.is_hidden() {
@@ -233,7 +239,16 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
             .or_else(|| self.core.x11_find_window_for_surface(&surface))
         {
             let location = surface.last_configure().loc;
-            self.new_window(window, location, false, None);
+            let (workspace_index, is_pinned) = match surface.space_assignment() {
+                Some(SpaceAssignment::Single(num)) => (Some(num), false),
+                Some(SpaceAssignment::All) => (None, true),
+                None => (None, false),
+            };
+
+            self.new_window(window.clone(), location, false, workspace_index);
+            if is_pinned {
+                self.set_window_pinned(&window, true);
+            }
         }
     }
 

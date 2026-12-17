@@ -960,7 +960,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                     allow_activate,
                     needs_attention,
                 } = self.stack_new_window(&window, pending_minimize, pending_fullscreen, output.as_ref());
-                self.place_window(&window, size, location, allow_activate, output);
+                self.place_window(&window, size, location, allow_activate, output, None);
 
                 if pending_maximize {
                     self.set_window_maximized(&window, FillMode::Both, None);

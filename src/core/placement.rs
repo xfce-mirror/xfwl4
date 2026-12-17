@@ -321,6 +321,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         stack_location: StackLocation,
         allow_activate: bool,
         output: Option<Output>,
+        workspace_index: Option<u32>,
     ) {
         let is_new_window = self.core.workspace_manager.workspace_for_window_mut(window).is_none();
         let pointer_location = self.core.pointer.current_location();
@@ -401,14 +402,14 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             // If the window is larger than the output area's bounds in *both* dimensions, maximize
             // the window.
             if is_new_window {
-                self.new_window(window.clone(), location, allow_activate, None);
+                self.new_window(window.clone(), location, allow_activate, workspace_index);
                 if let StackLocation::Below(below_window) = stack_location {
                     self.lower_window(window, SERIAL_COUNTER.next_serial(), Some(below_window));
                 }
             }
             self.set_window_maximized(window, FillMode::Both, None);
         } else if is_new_window {
-            self.new_window(window.clone(), location, allow_activate, None);
+            self.new_window(window.clone(), location, allow_activate, workspace_index);
             if let StackLocation::Below(below_window) = stack_location {
                 self.lower_window(window, SERIAL_COUNTER.next_serial(), Some(below_window));
             }

@@ -943,7 +943,14 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
             for window in orphaned_windows.into_iter() {
                 let output = self.output_for_new_window(None);
-                self.place_window(&window, SpaceElement::geometry(&window.0).size, StackLocation::Top, false, output);
+                self.place_window(
+                    &window,
+                    SpaceElement::geometry(&window.0).size,
+                    StackLocation::Top,
+                    false,
+                    output,
+                    None,
+                );
             }
 
             for window in removed_outputs {

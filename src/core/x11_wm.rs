@@ -42,7 +42,10 @@ use smithay::{
     },
     utils::{FrameExtents, Logical, Physical, Point, Rectangle, SERIAL_COUNTER, Size, x11rb::X11Source},
     wayland::compositor::CompositorHandler,
-    xwayland::{X11Surface, X11Wm, XWayland, XWaylandClientData, XWaylandEvent, XwmHandler, xwm::settings::Value},
+    xwayland::{
+        X11Surface, X11Wm, XWayland, XWaylandClientData, XWaylandEvent, XwmHandler,
+        xwm::{SpaceAssignment, settings::Value},
+    },
 };
 use x11rb::{
     atom_manager,
@@ -70,8 +73,6 @@ use crate::{
     },
     util::icon::Argb32Pixels,
 };
-
-const PINNED_DESKTOP_NUM: u32 = 0xffffffff;
 
 const XWAYLAND_CRASH_TIME_DURATION: Duration = Duration::from_secs(3 * 60);
 const XWAYLAND_CRASH_MAX_COUNT: u32 = 5;
@@ -224,31 +225,8 @@ impl XWaylandState {
     }
 
     pub(in crate::core) fn update_window_workspace_location(&self, window: &WindowElement) {
-        if let WindowSurface::X11(surface) = window.0.underlying_surface()
-            && let Some(xw) = self.x11.as_ref()
-        {
-            let desktop_value = match window.props().workspace_loc {
-                WorkspaceLocation::All => PINNED_DESKTOP_NUM,
-                WorkspaceLocation::Single(num) => num,
-            };
-            xw.update_net_wm_desktop(surface.window_id(), desktop_value);
-        }
-    }
-
-    pub(in crate::core) fn window_is_pinned(&self, window: &WindowElement) -> bool {
-        if let WindowSurface::X11(surface) = window.0.underlying_surface()
-            && let Some(xw) = self.x11.as_ref()
-            && let Ok(reply) = xw
-                .x11_conn
-                .get_property(false, surface.window_id(), xw.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL, 0, 1)
-            && let Some(val) = reply
-                .reply()
-                .ok()
-                .and_then(|reply| reply.value32().and_then(|mut values| values.next()))
-        {
-            val == PINNED_DESKTOP_NUM
-        } else {
-            false
+        if let Some(surface) = window.0.x11_surface() {
+            let _ = surface.set_space_assignment(Some(window.props().workspace_loc.into()));
         }
     }
 
@@ -1003,24 +981,6 @@ impl X11 {
         }
     }
 
-    fn update_net_wm_desktop(&self, window_id: Window, current: u32) {
-        let do_update = || -> anyhow::Result<()> {
-            let cookie = self.x11_conn.change_property32(
-                PropMode::REPLACE,
-                window_id,
-                self.atoms._NET_WM_DESKTOP,
-                AtomEnum::CARDINAL,
-                &[current],
-            )?;
-            cookie.check()?;
-            Ok(())
-        };
-
-        if let Err(err) = do_update() {
-            tracing::warn!("Failed to update X11 property for window current desktop: {err}");
-        }
-    }
-
     fn update_net_workarea(&self, workarea: Rectangle<u32, Physical>, n_workareas: u32) {
         let do_update = |workarea_data: &[u32]| -> anyhow::Result<()> {
             let cookie = self.x11_conn.change_property32(
@@ -1592,6 +1552,15 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
                 _ => (),
             }
+        }
+    }
+}
+
+impl From<WorkspaceLocation> for SpaceAssignment {
+    fn from(value: WorkspaceLocation) -> Self {
+        match value {
+            WorkspaceLocation::Single(num) => SpaceAssignment::Single(num),
+            WorkspaceLocation::All => SpaceAssignment::All,
         }
     }
 }
