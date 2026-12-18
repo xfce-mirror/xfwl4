@@ -1,3 +1,6 @@
 [submodule "resources/xfce-wayland-protocols"]
 	path = resources/xfce-wayland-protocols
 	url = https://gitlab.xfce.org/xfce/xfce-wayland-protocols.git
+[submodule "vendor/smithay"]
+	path = vendor/smithay
+	url = https://github.com/smithay/smithay

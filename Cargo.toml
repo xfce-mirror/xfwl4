@@ -63,14 +63,16 @@ xkbcommon = "0.9.0"
 yaml_serde = "0.10"
 
 [workspace.dependencies.smithay]
-git = "https://github.com/smithay/smithay"
-rev = "d46053bd1a45b09e2654b7d547a971cb0ddc870d"
+version = "0.7.0"
 default-features = false
 features = ["desktop", "wayland_frontend"]
 
 [workspace.dependencies.smithay-drm-extras]
-git = "https://github.com/smithay/smithay"
-rev = "d46053bd1a45b09e2654b7d547a971cb0ddc870d"
+version = "0.1.0"
+
+[patch.crates-io]
+smithay = { path = "vendor/smithay" }
+smithay-drm-extras = { path = "vendor/smithay/smithay-drm-extras" }
 
 [package]
 name = "xfwl4"
