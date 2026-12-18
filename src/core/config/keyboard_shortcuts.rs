@@ -23,10 +23,17 @@ use std::{
 };
 
 use anyhow::anyhow;
+use calloop::{LoopHandle, channel::Event};
 use gtk::gdk::{self, ModifierType};
 use xkbcommon::xkb::Keysym;
 
-use crate::core::config::KeyboardShorctutsConfig;
+use crate::{
+    backend::Backend,
+    core::{
+        config::{KeyboardShorctutsConfig, keyboard_shortcuts_config::ShortcutChange},
+        state::Xfwl4State,
+    },
+};
 
 /// Ignore caps lock (`LOCK_MASK`) and num lock (`MOD2_MASK`) when matching shortcuts.
 ///
@@ -44,6 +51,43 @@ pub struct ShortcutsState {
 }
 
 impl ShortcutsState {
+    pub fn new<BackendData>(handle: LoopHandle<'_, Xfwl4State<BackendData>>) -> Self
+    where
+        BackendData: Backend + 'static,
+    {
+        fn handle_shortcut_change<ActionType>(shortcuts: &mut KeyboardShorctutsConfig<ActionType>, event: Event<ShortcutChange<ActionType>>)
+        where
+            ActionType: FromStr + Clone + PartialEq + 'static,
+            <ActionType as FromStr>::Err: fmt::Display,
+        {
+            match event {
+                Event::Msg(ShortcutChange::Added(key, action)) => shortcuts.set_action_for_shortcut(key, action),
+                Event::Msg(ShortcutChange::Removed(key)) => shortcuts.remove_shortcut(&key),
+                Event::Closed => (),
+            }
+        }
+
+        let (notifier, wm_shortcuts) = KeyboardShorctutsConfig::<WmShortcutAction>::new("xfwm4");
+        handle
+            .insert_source(notifier, move |event, _, state| {
+                handle_shortcut_change(&mut state.core.shortcuts_state.wm_shortcuts, event);
+            })
+            .expect("failed to insert shortcuts config change source");
+
+        let (notifier, command_shortcuts) = KeyboardShorctutsConfig::<CommandShortcut>::new("commands");
+        handle
+            .insert_source(notifier, move |event, _, state| {
+                handle_shortcut_change(&mut state.core.shortcuts_state.command_shortcuts, event);
+            })
+            .expect("failed to insert shortcuts config change source");
+
+        Self {
+            wm_shortcuts,
+            command_shortcuts,
+            suppressed_keys: HashSet::new(),
+        }
+    }
+
     pub fn wm_action_for(&self, key: &ShortcutKey) -> Option<WmShortcutAction> {
         self.wm_shortcuts.find(key)
     }
@@ -69,19 +113,7 @@ impl ShortcutsState {
     }
 }
 
-impl Default for ShortcutsState {
-    fn default() -> Self {
-        let wm_shortcuts = KeyboardShorctutsConfig::<WmShortcutAction>::new("xfwm4");
-        let command_shortcuts = KeyboardShorctutsConfig::<CommandShortcut>::new("commands");
-        Self {
-            wm_shortcuts,
-            command_shortcuts,
-            suppressed_keys: HashSet::new(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub struct ShortcutKey {
     pub keysym: Keysym,
     pub modifiers: gdk::ModifierType,

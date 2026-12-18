@@ -348,6 +348,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let keyboard_config = KeyboardConfig::new(handle.clone());
         let input_state = InputState::new(handle.clone());
 
+        let shortcuts_state = ShortcutsState::new::<BackendData>(handle.clone());
         let keyboard_shortcuts_inhibit_state = KeyboardShortcutsInhibitState::new::<Self>(&dh);
 
         let ext_idle_notifier_state = IdleNotifierState::new(&dh, handle.clone());
@@ -499,7 +500,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 seat,
                 pointer,
                 keyboard_config,
-                shortcuts_state: ShortcutsState::default(),
+                shortcuts_state,
                 clock,
                 subprocess_environment: HashMap::new(),
                 session_app_pid: None,

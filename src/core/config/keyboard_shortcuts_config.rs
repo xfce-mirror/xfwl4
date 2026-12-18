@@ -15,27 +15,33 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::{cell::RefCell, collections::HashMap, fmt, rc::Rc, str::FromStr};
+use std::{collections::HashMap, fmt, str::FromStr};
 
 use anyhow::anyhow;
+use calloop::channel::{Channel, channel};
 use xfce4_kbd_private::{ShortcutManualExt, ShortcutsProvider, ShortcutsProviderExt};
 
 use crate::core::config::{ShortcutKey, keyboard_shortcuts::parse_accelerator};
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct KeyboardShorctutsConfig<ActionType> {
-    provider: Rc<ShortcutsProvider>,
-    shortcuts: Rc<RefCell<HashMap<ShortcutKey, ActionType>>>,
+    provider: ShortcutsProvider,
+    shortcuts: HashMap<ShortcutKey, ActionType>,
+}
+
+pub enum ShortcutChange<ActionType> {
+    Added(ShortcutKey, ActionType),
+    Removed(ShortcutKey),
 }
 
 impl<ActionType> KeyboardShorctutsConfig<ActionType>
 where
-    ActionType: FromStr + fmt::Display + Clone + PartialEq + 'static,
+    ActionType: FromStr + Clone + PartialEq + 'static,
     <ActionType as FromStr>::Err: fmt::Display,
 {
-    pub fn new(provider_name: &str) -> Self {
-        let config = Self {
-            provider: Rc::new(ShortcutsProvider::new(provider_name)),
+    pub fn new(provider_name: &str) -> (Channel<ShortcutChange<ActionType>>, Self) {
+        let mut config = Self {
+            provider: ShortcutsProvider::new(provider_name),
             shortcuts: Default::default(),
         };
 
@@ -54,42 +60,52 @@ where
         for shortcut in config.provider.shortcuts() {
             match parse_accelerator_and_action(shortcut.shortcut(), shortcut.command()) {
                 Ok((key, action)) => {
-                    config.shortcuts.borrow_mut().insert(key, action);
+                    config.shortcuts.insert(key, action);
                 }
                 Err(err) => tracing::info!("{err}"),
             }
         }
 
-        let shortcuts = Rc::clone(&config.shortcuts);
-        config.provider.connect_shortcut_added(move |provider, name| {
-            if let Some(shortcut) = provider.shortcut(name) {
-                match parse_accelerator_and_action(shortcut.shortcut(), shortcut.command()) {
-                    Ok((key, action)) => {
-                        shortcuts.borrow_mut().insert(key, action);
+        let (tx, rx) = channel();
+
+        config.provider.connect_shortcut_added({
+            let tx = tx.clone();
+            move |provider, name| {
+                if let Some(shortcut) = provider.shortcut(name) {
+                    match parse_accelerator_and_action(shortcut.shortcut(), shortcut.command()) {
+                        Ok((key, action)) => {
+                            let _ = tx.send(ShortcutChange::Added(key, action));
+                        }
+                        Err(err) => tracing::info!("{err}"),
                     }
-                    Err(err) => tracing::info!("{err}"),
                 }
             }
         });
 
-        let shortcuts = Rc::clone(&config.shortcuts);
         config.provider.connect_shortcut_removed(move |_provider, name| {
             if let Some(key) = parse_accelerator(name) {
-                shortcuts.borrow_mut().remove(&key);
+                let _ = tx.send(ShortcutChange::Removed(key));
             }
         });
 
-        config
+        (rx, config)
+    }
+
+    pub(super) fn set_action_for_shortcut(&mut self, key: ShortcutKey, action: ActionType) {
+        self.shortcuts.insert(key, action);
+    }
+
+    pub(super) fn remove_shortcut(&mut self, key: &ShortcutKey) {
+        self.shortcuts.remove(key);
     }
 
     pub fn find(&self, key: &ShortcutKey) -> Option<ActionType> {
-        self.shortcuts.borrow().get(key).cloned()
+        self.shortcuts.get(key).cloned()
     }
 
     pub fn find_by_action(&self, action: &ActionType) -> Option<ShortcutKey> {
         self.shortcuts
-            .borrow()
             .iter()
-            .find_map(|(key, an_action)| (action == an_action).then(|| key.clone()))
+            .find_map(|(key, an_action)| (action == an_action).then_some(*key))
     }
 }
