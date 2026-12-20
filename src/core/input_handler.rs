@@ -48,7 +48,7 @@ use smithay::{
     backend::input::{ButtonState, InputTime, KeyState, ProximityState, Switch, SwitchState, TabletToolTipState, TouchSlot},
     desktop::{LayerMap, LayerSurface, WindowSurfaceType, find_popup_root_surface, layer_map_for_output, space::SpaceElement},
     input::{
-        keyboard::{FilterResult, KeyboardHandle, KeyboardSource, Keycode, Keysym, keysyms as xkb, repeat::KeyRepeat},
+        keyboard::{FilterResult, KeyboardHandle, KeyboardSource, Keysym, keysyms as xkb, repeat::KeyRepeat},
         pointer::{
             AxisFrame, ButtonEvent, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent, GesturePinchEndEvent,
             GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent,
@@ -72,6 +72,7 @@ use smithay::{
     },
 };
 use tracing::{error, info};
+use xkbcommon::xkb::Keycode;
 
 use crate::{
     backend::{
@@ -869,6 +870,14 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
         self.on_keyboard_key_from_source(KeyboardSource::MAIN, keycode, state, time, serial)
     }
 
+    pub(in crate::core) fn current_shortcut_scope(&self) -> ShortcutScope {
+        if self.core.session_is_locked() || self.layer_surface_with_exclusive_focus().is_some() || self.shortcuts_inhibited() {
+            ShortcutScope::ReservedOnly
+        } else {
+            ShortcutScope::All
+        }
+    }
+
     pub(in crate::core) fn on_keyboard_key_from_source(
         &mut self,
         source: KeyboardSource,
@@ -878,17 +887,26 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
         serial: Serial,
     ) -> KeyAction {
         let keycode = Keycode::new(keycode);
-        tracing::trace!(?keycode, ?state, "key");
         let keyboard = self.core.seat.get_keyboard().unwrap();
+        let scope = self.current_shortcut_scope();
+        let session_locked = self.core.session_is_locked();
+        if !session_locked {
+            tracing::trace!(?keycode, ?state, "key");
+        }
 
-        let scope = if let Some(surface) = self.layer_surface_with_exclusive_focus() {
-            self.focus_target(surface, serial, None);
-            ShortcutScope::ReservedOnly
-        } else if self.shortcuts_inhibited() || self.core.session_is_locked() {
-            ShortcutScope::ReservedOnly
-        } else {
-            ShortcutScope::All
-        };
+        if session_locked
+            && keyboard
+                .current_focus()
+                .is_none_or(|focus| !self.core.session_lock_owns_focus_target(&focus))
+        {
+            let new_focus = self
+                .core
+                .workspace_manager
+                .outputs()
+                .find_map(|output| self.core.session_lock_wl_surface_for_output(output))
+                .map(|surface| KeyboardFocusTarget::LockSurface(surface.clone()));
+            self.update_focus_target(new_focus, serial, None);
+        }
 
         let modifier_mask = keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
@@ -897,6 +915,15 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
 
             state.gdk_modifier_mask()
         });
+
+        if session_locked && keyboard.is_grabbed() {
+            // This can happen if an IME re-grabs after the session becomes locked.  Smithay
+            // doesn't let us intercept that in the associated protocol handler.  It would be nice
+            // to support IMEs for password input while locked, but we have no way of knowing right
+            // now if we can trust the application to be a real, trusted IME, or something that
+            // wants to log keystrokes.
+            keyboard.unset_grab(self);
+        }
 
         let pressed_before = keyboard.pressed_keys().contains(&keycode);
         let intercepted = keyboard.input_from_source(source, self, keycode, state, serial, time, |data, modifiers, handle| {

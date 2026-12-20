@@ -206,7 +206,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             if exclusive {
                 self.core.workspace_manager.outputs().find_map(|o| {
                     let map = layer_map_for_output(o);
-                    map.layers().find(|l| l.layer_surface() == &layer).cloned()
+                    map.layers().find(|l| l.layer_surface() == &layer && l.is_mapped()).cloned()
                 })
             } else {
                 None
@@ -313,12 +313,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             if let Some(previous_focus) = previous_focus {
                 self.focus_target(previous_focus, SERIAL_COUNTER.next_serial(), None);
             } else {
-                // Can't call `self.clear_window_focus()` here, as it deliberately leaves
-                // layer-shell targets alone and won't clear them.
-                if let Some(keyboard) = self.core.seat.get_keyboard() {
-                    keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
-                }
-                self.schedule_render();
+                self.update_focus_target(None, SERIAL_COUNTER.next_serial(), None);
             }
         }
     }

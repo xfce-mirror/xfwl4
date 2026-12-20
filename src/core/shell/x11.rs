@@ -47,6 +47,7 @@ use std::{
 
 use smithay::{
     desktop::{Window, WindowSurface, space::SpaceElement},
+    input::Seat,
     reexports::{
         calloop::{
             RegistrationToken,
@@ -68,7 +69,7 @@ use smithay::{
                 clear_primary_selection, current_primary_selection_userdata, request_primary_client_selection, set_primary_selection,
             },
         },
-        xwayland_keyboard_grab::XWaylandKeyboardGrabHandler,
+        xwayland_keyboard_grab::{XWaylandKeyboardGrab, XWaylandKeyboardGrabHandler},
         xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     },
     xwayland::{
@@ -721,6 +722,14 @@ impl<BackendData: Backend + 'static> XWaylandKeyboardGrabHandler for Xfwl4State<
             .visible_windows()
             .find(|elem: &&WindowElement| elem.wl_surface().as_deref() == Some(surface))?;
         Some(KeyboardFocusTarget::Window(elem.0.clone()))
+    }
+
+    fn grab(&mut self, _surface: WlSurface, seat: Seat<Self>, grab: XWaylandKeyboardGrab<Self>) {
+        if !self.core.session_is_locked()
+            && let Some(keyboard) = seat.get_keyboard()
+        {
+            keyboard.set_grab(self, grab, SERIAL_COUNTER.next_serial());
+        }
     }
 }
 

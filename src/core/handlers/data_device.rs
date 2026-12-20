@@ -78,30 +78,32 @@ impl<BackendData: Backend> DataDeviceHandler for Xfwl4State<BackendData> {
 
 impl<BackendData: Backend> WaylandDndGrabHandler for Xfwl4State<BackendData> {
     fn dnd_requested<S: Source>(&mut self, source: S, icon: Option<WlSurface>, seat: Seat<Self>, serial: Serial, type_: GrabType) {
-        self.core.cursor_state.update_dnd_icon(icon.map(|surface| DndIcon {
-            surface,
-            offset: (0, 0).into(),
-        }));
+        if !self.core.session_is_locked() {
+            self.core.cursor_state.update_dnd_icon(icon.map(|surface| DndIcon {
+                surface,
+                offset: (0, 0).into(),
+            }));
 
-        match type_ {
-            GrabType::Pointer => {
-                let pointer = seat.get_pointer().unwrap();
-                let start_data = pointer.grab_start_data().unwrap();
-                pointer.set_grab(
-                    self,
-                    DnDGrab::new_pointer(&self.core.display_handle, start_data, source, seat),
-                    serial,
-                    Focus::Keep,
-                );
-            }
-            GrabType::Touch => {
-                let touch = seat.get_touch().unwrap();
-                let start_data = touch.grab_start_data().unwrap();
-                touch.set_grab(
-                    self,
-                    DnDGrab::new_touch(&self.core.display_handle, start_data, source, seat),
-                    serial,
-                );
+            match type_ {
+                GrabType::Pointer => {
+                    let pointer = seat.get_pointer().unwrap();
+                    let start_data = pointer.grab_start_data().unwrap();
+                    pointer.set_grab(
+                        self,
+                        DnDGrab::new_pointer(&self.core.display_handle, start_data, source, seat),
+                        serial,
+                        Focus::Keep,
+                    );
+                }
+                GrabType::Touch => {
+                    let touch = seat.get_touch().unwrap();
+                    let start_data = touch.grab_start_data().unwrap();
+                    touch.set_grab(
+                        self,
+                        DnDGrab::new_touch(&self.core.display_handle, start_data, source, seat),
+                        serial,
+                    );
+                }
             }
         }
     }

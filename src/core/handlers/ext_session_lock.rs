@@ -26,11 +26,15 @@ use anyhow::anyhow;
 use calloop::{LoopHandle, channel, futures::executor};
 use gio::{BusType, Cancellable, DBusProxyFlags};
 use smithay::{
+    backend::input::InputTime,
+    desktop::PopupManager,
+    input::tablet::{TabletSeatTrait, tool::ProximityOutEvent},
     output::{Output, WeakOutput},
     reexports::wayland_server::{DisplayHandle, Resource, backend::ClientId, protocol::wl_output::WlOutput},
-    utils::SERIAL_COUNTER,
+    utils::{IsAlive, SERIAL_COUNTER},
     wayland::{
         compositor,
+        seat::WaylandFocus,
         session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
     },
 };
@@ -312,19 +316,46 @@ impl<BackendData: Backend + 'static> SessionLockHandler for Xfwl4State<BackendDa
         if !self.core.protocol_delegates.ext_session_lock_state.is_locked()
             && let Some(client_id) = confirmation.ext_session_lock().client().map(|client| client.id())
         {
-            if let Some(pointer) = self.core.seat.get_pointer() {
-                pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), self.core.now_input());
-            }
+            let previous_focus = self.core.current_keyboard_focus().filter(|focus| focus.alive());
+
+            self.destroy_tabwin();
+
             if let Some(keyboard) = self.core.seat.get_keyboard() {
                 keyboard.unset_grab(self);
+            }
+            if let Some(pointer) = self.core.seat.get_pointer() {
+                pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), self.core.now_input());
             }
             if let Some(touch) = self.core.seat.get_touch() {
                 touch.unset_grab(self);
             }
 
-            let previous_focus = self.core.current_keyboard_focus();
-            if let Some(keyboard) = self.core.seat.get_keyboard() {
-                keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+            if let Some(popup_root) = self.core.grab_state.active_popup_grab_root()
+                && let Some(surface) = popup_root.wl_surface()
+            {
+                for (popup, _) in PopupManager::popups_for_surface(&surface) {
+                    let _ = PopupManager::dismiss_popup(&surface, &popup);
+                }
+            }
+            self.core.grab_state.clear_active_popup_grab();
+
+            self.update_focus_target(None, SERIAL_COUNTER.next_serial(), None);
+            self.restore_configured_keymap();
+
+            self.core.set_pointer_focus_dirty();
+            self.refresh_pointer_focus();
+
+            let time = InputTime::now();
+            let tools = self.core.seat.tablet_seat().get_tools();
+            for tool in tools.values().filter(|tool| tool.current_tablet().is_some()) {
+                tool.proximity_out(
+                    self,
+                    &ProximityOutEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time,
+                    },
+                );
+                tool.frame(self, time);
             }
 
             let pending_outputs = self

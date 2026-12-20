@@ -260,19 +260,49 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     }
 
     pub(in crate::core) fn focus_target<F: Into<KeyboardFocusTarget>>(&mut self, focus: F, serial: Serial, seat: Option<Seat<Self>>) {
-        if let Some(keyboard) = seat.as_ref().unwrap_or(&self.core.seat).get_keyboard() {
-            let focus = focus.into();
+        let focus = focus.into();
+        self.update_focus_target(Some(focus), serial, seat);
+    }
 
-            if let KeyboardFocusTarget::Window(window) = &focus
+    pub(in crate::core) fn update_focus_target<F: Into<Option<KeyboardFocusTarget>>>(
+        &mut self,
+        focus: F,
+        serial: Serial,
+        seat: Option<Seat<Self>>,
+    ) {
+        let focus = focus.into();
+        let change_permitted = if self.core.session_is_locked() {
+            let permitted = focus.as_ref().is_none_or(|focus| self.core.session_lock_owns_focus_target(focus));
+            if !permitted {
+                tracing::debug!("Suppressing attempt to move focus to non lock surface while session is locked.  Stack:");
+                let error = anyhow::anyhow!("");
+                tracing::debug!("{}", error.backtrace());
+            }
+            permitted
+        } else {
+            self.layer_surface_with_exclusive_focus().is_none_or(|layer_surface| match &focus {
+                Some(KeyboardFocusTarget::LayerSurface(surface)) => layer_surface == *surface,
+                Some(KeyboardFocusTarget::Popup(popup)) => find_popup_root_surface(popup)
+                    .ok()
+                    .is_some_and(|root| root == *layer_surface.wl_surface()),
+                None => true,
+                _ => false,
+            })
+        };
+
+        if change_permitted {
+            if let Some(KeyboardFocusTarget::Window(window)) = &focus
                 && let Some(window) = self.core.workspace_manager.active_workspace().find_window(|elem| elem.0 == *window)
             {
                 self.set_window_urgent_state(&window, false);
             }
 
-            keyboard.set_focus(self, Some(focus), serial);
-        }
+            if let Some(keyboard) = seat.as_ref().unwrap_or(&self.core.seat).get_keyboard() {
+                keyboard.set_focus(self, focus, serial);
+            }
 
-        self.schedule_render();
+            self.schedule_render();
+        }
     }
 
     // A window's `active()` flag tracks the workspace's designated active window, which is not the
@@ -310,16 +340,13 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     // Layer surfaces keep keyboard focus independently of the window stack, so don't take
     // focus away from one just because no window is left to hand it to.
     fn clear_window_focus(&mut self, serial: Serial) {
-        if let Some(keyboard) = self.core.seat.get_keyboard()
-            && !self
-                .core
-                .current_keyboard_focus()
-                .is_some_and(|focus| self.focus_is_layer_shell(&focus))
+        if !self
+            .core
+            .current_keyboard_focus()
+            .is_some_and(|focus| self.focus_is_layer_shell(&focus))
         {
-            keyboard.set_focus(self, None, serial);
+            self.update_focus_target(None, serial, None);
         }
-
-        self.schedule_render();
     }
 
     pub(in crate::core) fn relocate_window<P: Into<Point<i32, Logical>>>(&mut self, window: &WindowElement, location: P) {

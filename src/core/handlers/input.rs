@@ -58,7 +58,7 @@ use smithay::{
         pointer_constraints::{ConstraintRemove, PointerConstraintsHandler, with_pointer_constraint},
         seat::WaylandFocus,
         text_input::TextInputActivation,
-        virtual_keyboard::{VirtualKeyboardBackend, VirtualKeyboardHandler, VirtualKeyboardSpecialEvent},
+        virtual_keyboard::{VirtualKeyboardBackend, VirtualKeyboardDevice, VirtualKeyboardHandler, VirtualKeyboardSpecialEvent},
     },
 };
 use tracing::warn;
@@ -158,19 +158,27 @@ impl<BackendData: Backend> PointerConstraintsHandler for Xfwl4State<BackendData>
 
 impl<BackendData: Backend> VirtualKeyboardHandler for Xfwl4State<BackendData> {
     fn process_virtual_keyboard_event(&mut self, event: InputEvent<VirtualKeyboardBackend>) {
+        let allow_event = |device: &VirtualKeyboardDevice| {
+            !self.core.session_is_locked() || device.client().is_some_and(|client| self.core.is_session_lock_client(&client.id()))
+        };
+
         match event {
             InputEvent::DeviceAdded { device } | InputEvent::Special(VirtualKeyboardSpecialEvent::KeymapChanged { device }) => {
-                self.activate_virtual_keyboard_keymap(&device);
+                if allow_event(&device) {
+                    self.activate_virtual_keyboard_keymap(&device);
+                }
             }
 
             InputEvent::Keyboard { event } => {
                 let device = event.device();
-                self.activate_virtual_keyboard_keymap(&device);
+                if allow_event(&device) {
+                    self.activate_virtual_keyboard_keymap(&device);
 
-                let serial = SERIAL_COUNTER.next_serial();
-                let action =
-                    self.on_keyboard_key_from_source(device.source(), event.key_code().into(), event.state(), event.time(), serial);
-                self.process_common_key_action(action, serial);
+                    let serial = SERIAL_COUNTER.next_serial();
+                    let action =
+                        self.on_keyboard_key_from_source(device.source(), event.key_code().into(), event.state(), event.time(), serial);
+                    self.process_common_key_action(action, serial);
+                }
             }
 
             InputEvent::Special(VirtualKeyboardSpecialEvent::Modifiers {
@@ -180,12 +188,14 @@ impl<BackendData: Backend> VirtualKeyboardHandler for Xfwl4State<BackendData> {
                 mods_locked,
                 group,
             }) => {
-                self.activate_virtual_keyboard_keymap(&device);
+                if allow_event(&device) {
+                    self.activate_virtual_keyboard_keymap(&device);
 
-                if let Some(keyboard) = self.core.seat.get_keyboard() {
-                    keyboard.with_xkb_state(self, |mut context| {
-                        context.set_modifier_mask(mods_depressed, mods_latched, mods_locked, group)
-                    });
+                    if let Some(keyboard) = self.core.seat.get_keyboard() {
+                        keyboard.with_xkb_state(self, |mut context| {
+                            context.set_modifier_mask(mods_depressed, mods_latched, mods_locked, group)
+                        });
+                    }
                 }
             }
 

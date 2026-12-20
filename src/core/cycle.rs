@@ -37,7 +37,7 @@ use crate::{
         state::Xfwl4State,
         workspaces::WindowStackingLayer,
     },
-    protocols::xfwl4_compositor_ui::{TabwinConfig, TabwinWindow},
+    protocols::xfwl4_compositor_ui::{TabwinConfig, TabwinWindow, proto::xfwl4_ui_tabwin_v1::CloseReason},
     ui::tabwin::TABWIN_WINDOW_TITLE,
     util::OutputExt,
 };
@@ -505,6 +505,12 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             self.set_window_shaded(window, false);
         }
         self.activate_window(window, true, ActivateAction::Switch, None);
+    }
+
+    pub(in crate::core) fn destroy_tabwin(&mut self) {
+        self.core.compositor_ui_state.tabwin_close(CloseReason::Cancelled);
+        self.clear_window_cycling_state();
+        self.clear_tabwin_grabs();
     }
 
     pub(in crate::core) fn clear_window_cycling_state(&mut self) {

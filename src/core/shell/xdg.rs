@@ -364,7 +364,8 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
         let kind = PopupKind::Xdg(surface);
         let root_surface = find_popup_root_surface(&kind).ok();
 
-        if let Some(seat) = Seat::from_resource(&seat)
+        if !self.core.session_is_locked()
+            && let Some(seat) = Seat::from_resource(&seat)
             && let Some(root) = root_surface.as_ref().and_then(|root| {
                 if let Some(window_menu_anchor) = self.core.window_menu_state.window_menu_anchor()
                     && window_menu_anchor.wl_surface().is_some_and(|surf| surf.as_ref() == root)

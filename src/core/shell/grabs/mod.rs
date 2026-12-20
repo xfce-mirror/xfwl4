@@ -304,11 +304,15 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         trigger: GrabTrigger,
         grab_start_data: Option<PointerGrabStartData<Xfwl4State<BackendData>>>,
     ) {
-        self.start_window_move_inner(window, seat, serial, trigger, true, grab_start_data);
+        if !self.core.session_is_locked() {
+            self.start_window_move_inner(window, seat, serial, trigger, true, grab_start_data);
+        }
     }
 
     pub(in crate::core) fn start_window_move(&mut self, window: WindowElement, seat: Seat<Self>, serial: Serial, trigger: GrabTrigger) {
-        self.start_window_move_inner(window, seat, serial, trigger, false, None);
+        if !self.core.session_is_locked() {
+            self.start_window_move_inner(window, seat, serial, trigger, false, None);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -479,7 +483,9 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         trigger: GrabTrigger,
         grab_start_data: Option<PointerGrabStartData<Xfwl4State<BackendData>>>,
     ) {
-        self.start_window_resize_inner(window, seat, serial, edges, trigger, true, grab_start_data);
+        if !self.core.session_is_locked() {
+            self.start_window_resize_inner(window, seat, serial, edges, trigger, true, grab_start_data);
+        }
     }
 
     pub(in crate::core) fn start_window_resize(
@@ -490,7 +496,9 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         edges: ResizeEdge,
         trigger: GrabTrigger,
     ) {
-        self.start_window_resize_inner(window, seat, serial, edges, trigger, false, None);
+        if !self.core.session_is_locked() {
+            self.start_window_resize_inner(window, seat, serial, edges, trigger, false, None);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

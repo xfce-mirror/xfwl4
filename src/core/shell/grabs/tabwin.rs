@@ -41,7 +41,6 @@ use crate::{
         config::WmShortcutAction,
         cycle::{CyclingPhase, TabwinGrab},
         focus::PointerFocusTarget,
-        input_handler::ShortcutScope,
         shell::{WindowElement, grabs::common::keysyms_for_keycode},
         state::Xfwl4State,
         util::ScrollAccumulator,
@@ -460,14 +459,7 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
         if !self.buffered_keystrokes.is_empty() {
             let buffered_keystrokes = std::mem::take(&mut self.buffered_keystrokes);
             data.core.loop_handle.insert_idle(|data| {
-                let scope = if let Some(surface) = data.layer_surface_with_exclusive_focus() {
-                    data.focus_target(surface, SERIAL_COUNTER.next_serial(), None);
-                    ShortcutScope::ReservedOnly
-                } else if data.shortcuts_inhibited() {
-                    ShortcutScope::ReservedOnly
-                } else {
-                    ShortcutScope::All
-                };
+                let scope = data.current_shortcut_scope();
 
                 for Keystroke {
                     keycode,

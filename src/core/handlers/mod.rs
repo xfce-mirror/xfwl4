@@ -46,6 +46,7 @@ use crate::{
     backend::Backend,
     core::{
         drawing::session_lock::SessionLockRenderSource,
+        focus::KeyboardFocusTarget,
         shell::{WindowElement, WindowState},
         state::{Xfwl4Core, Xfwl4State},
     },
@@ -67,7 +68,7 @@ use smithay::{
     reexports::{
         wayland_protocols_wlr::foreign_toplevel::v1::server::zwlr_foreign_toplevel_handle_v1::ZwlrForeignToplevelHandleV1,
         wayland_server::{
-            Client, Dispatch,
+            Client, Dispatch, Resource,
             backend::ClientId,
             protocol::{wl_output::WlOutput, wl_shm, wl_surface::WlSurface},
         },
@@ -288,6 +289,10 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
 
     pub(super) fn session_lock_invalidate_fallback_surfaces(&mut self) -> bool {
         self.protocol_delegates.ext_session_lock_state.invalidate_fallback_surfaces()
+    }
+
+    pub(super) fn session_lock_owns_focus_target(&self, focus: &KeyboardFocusTarget) -> bool {
+        matches!(focus, KeyboardFocusTarget::LockSurface(surface) if surface.is_alive() && surface.client().is_some_and(|client| self.is_session_lock_client(&client.id())))
     }
 
     #[inline]
