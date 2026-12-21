@@ -144,22 +144,22 @@ pub(super) struct UdevOutputId {
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum DeviceAddError {
-    #[error("Failed to open device using libseat: {0}")]
-    DeviceOpen(libseat::Error),
-    #[error("Failed to initialize drm device: {0}")]
-    DrmDevice(DrmError),
-    #[error("Failed to initialize gbm device: {0}")]
-    GbmDevice(std::io::Error),
-    #[error("Failed to access drm node: {0}")]
-    DrmNode(CreateDrmNodeError),
-    #[error("Failed to add device to GpuManager: {0}")]
-    AddNode(egl::Error),
+    #[error("Failed to open device using libseat")]
+    DeviceOpen(#[source] libseat::Error),
+    #[error("Failed to initialize drm device")]
+    DrmDevice(#[source] DrmError),
+    #[error("Failed to initialize gbm device")]
+    GbmDevice(#[source] std::io::Error),
+    #[error("Failed to access drm node")]
+    DrmNode(#[source] CreateDrmNodeError),
+    #[error("Failed to add device to GpuManager")]
+    AddNode(#[source] egl::Error),
     #[error("The device has no render node")]
     NoRenderNode,
     #[error("Primary GPU is missing")]
     PrimaryGpuMissing,
-    #[error("Failed to insert source into event loop: {0}")]
-    EventLoop(InsertError<DrmDeviceNotifier>),
+    #[error("Failed to insert source into event loop")]
+    EventLoop(#[source] InsertError<DrmDeviceNotifier>),
 }
 
 struct DisplayInfo {

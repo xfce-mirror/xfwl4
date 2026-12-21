@@ -350,7 +350,7 @@ pub fn init(config: UdevConfig) -> anyhow::Result<(EventLoop<'static, Xfwl4State
             }) {
             Ok(()) => true,
             Err(err) => {
-                warn!("{err}");
+                warn!("{err:#}");
                 false
             }
         }
@@ -524,7 +524,7 @@ pub fn init(config: UdevConfig) -> anyhow::Result<(EventLoop<'static, Xfwl4State
             .map_err(DeviceAddError::DrmNode)
             .and_then(|node| state.device_added(handle.clone(), node, path))
         {
-            error!("Skipping device {device_id}: {err}");
+            error!("Skipping device {device_id}: {err:#}");
         }
     }
 
@@ -593,7 +593,7 @@ pub fn init(config: UdevConfig) -> anyhow::Result<(EventLoop<'static, Xfwl4State
                     .map_err(DeviceAddError::DrmNode)
                     .and_then(|node| state.device_added(handle.clone(), node, &path))
                 {
-                    error!("Skipping device {device_id}: {err}");
+                    error!("Skipping device {device_id}: {err:#}");
                 }
             }
             UdevEvent::Changed { device_id } => {
