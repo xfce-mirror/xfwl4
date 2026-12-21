@@ -31,7 +31,7 @@ use crate::{
 const TILE_ZONE_EDGE_DIST: i32 = 10;
 const TILE_ZONE_CORNER_DIVISOR: i32 = 5;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TileMode {
     Left,
     Right,

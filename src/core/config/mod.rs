@@ -28,7 +28,7 @@ mod xfwl4_config_types;
 mod xsettings_manager;
 
 pub use keyboard_config::{DEFAULT_KEY_REPEAT_DELAY, DEFAULT_KEY_REPEAT_RATE, KeyboardConfig};
-pub use keyboard_shortcuts::{CommandShortcut, IGNORED_MODIFIERS, ShortcutKey, ShortcutsState, WmShortcutAction};
+pub use keyboard_shortcuts::{CommandShortcut, IGNORED_MODIFIERS, ShortcutKey, ShortcutsState, SwitchWorkspace, WmShortcutAction};
 pub use keyboard_shortcuts_config::KeyboardShorctutsConfig;
 pub use output_config::{OutputAndRect, OutputConfig, OutputsConfig, adjacent_monitor_in_direction, scale_from_fractional};
 #[cfg(feature = "udev")]

@@ -81,14 +81,13 @@ use crate::{
         TouchInputEvent, TranslatedInput,
     },
     core::{
-        config::{IGNORED_MODIFIERS, ShortcutKey, WmShortcutAction},
+        config::{IGNORED_MODIFIERS, ShortcutKey, SwitchWorkspace, WmShortcutAction},
         cycle::SwitchScope,
         edge::{EdgeResistanceState, ScreenEdge},
         focus::{KeyboardFocusTarget, PointerFocusTarget},
         handlers::xfwl4_compositor_ui::ActionLocation,
-        placement::FillMode,
         scene::SceneVisitor,
-        shell::{GrabTrigger, LayerSurfaceExt, ResizeEdge, SSD, TileMode, WindowElement},
+        shell::{GrabTrigger, LayerSurfaceExt, ResizeEdge, SSD, WindowElement},
         state::{Xfwl4Core, Xfwl4State},
         util::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Direction, DoubleClickState, LaptopLidState, XkbStateGdkExt},
         workspaces::Workspace,
@@ -395,88 +394,25 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::MaximizeHoriz) => {
+            KeyAction::WmAction(WmShortcutAction::MaximizeWindow(fill_mode)) => {
                 if let Some(window) = focused_window() {
-                    if !window.maximized_with_fill(FillMode::Horizontal) {
-                        self.set_window_maximized(&window, FillMode::Horizontal, None);
-                    } else {
-                        self.set_window_unmaximized(&window, None);
-                    }
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MaximizeVert) => {
-                if let Some(window) = focused_window() {
-                    if !window.maximized_with_fill(FillMode::Vertical) {
-                        self.set_window_maximized(&window, FillMode::Vertical, None);
-                    } else {
-                        self.set_window_unmaximized(&window, None);
-                    }
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MaximizeWindow) => {
-                if let Some(window) = focused_window() {
-                    if !window.maximized_with_fill(FillMode::Both) {
-                        self.set_window_maximized(&window, FillMode::Both, None);
+                    if !window.maximized_with_fill(fill_mode) {
+                        self.set_window_maximized(&window, fill_mode, None);
                     } else {
                         self.set_window_unmaximized(&window, None);
                     }
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::FillWindow) => {
+            KeyAction::WmAction(WmShortcutAction::FillWindow(fill_mode)) => {
                 if let Some(window) = focused_window() {
-                    self.fill_window(&window, FillMode::Both);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::FillHoriz) => {
-                if let Some(window) = focused_window() {
-                    self.fill_window(&window, FillMode::Horizontal);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::FillVert) => {
-                if let Some(window) = focused_window() {
-                    self.fill_window(&window, FillMode::Vertical);
+                    self.fill_window(&window, fill_mode);
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::TileDown) => {
+            KeyAction::WmAction(WmShortcutAction::TileWindow(mode)) => {
                 if let Some(window) = focused_window() {
-                    self.toggle_window_tiled(&window, TileMode::Down);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::TileLeft) => {
-                if let Some(window) = focused_window() {
-                    self.toggle_window_tiled(&window, TileMode::Left);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::TileRight) => {
-                if let Some(window) = focused_window() {
-                    self.toggle_window_tiled(&window, TileMode::Right);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::TileUp) => {
-                if let Some(window) = focused_window() {
-                    self.toggle_window_tiled(&window, TileMode::Up);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::TileDownLeft) => {
-                if let Some(window) = focused_window() {
-                    self.toggle_window_tiled(&window, TileMode::DownLeft);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::TileDownRight) => {
-                if let Some(window) = focused_window() {
-                    self.toggle_window_tiled(&window, TileMode::DownRight);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::TileUpLeft) => {
-                if let Some(window) = focused_window() {
-                    self.toggle_window_tiled(&window, TileMode::UpLeft);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::TileUpRight) => {
-                if let Some(window) = focused_window() {
-                    self.toggle_window_tiled(&window, TileMode::UpRight);
+                    self.toggle_window_tiled(&window, mode);
                 }
             }
 
@@ -557,64 +493,26 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::UpWorkspace) => {
+            KeyAction::WmAction(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Direction(direction))) => {
                 if let Some(index) = self
                     .core
                     .workspace_manager
-                    .workspace_index_for_direction(Direction::Up, self.core.config.wrap_layout())
+                    .workspace_index_for_direction(direction, self.core.config.wrap_layout())
                 {
                     self.set_active_workspace(index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::DownWorkspace) => {
-                if let Some(index) = self
-                    .core
-                    .workspace_manager
-                    .workspace_index_for_direction(Direction::Down, self.core.config.wrap_layout())
-                {
-                    self.set_active_workspace(index);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::LeftWorkspace) => {
-                if let Some(index) = self
-                    .core
-                    .workspace_manager
-                    .workspace_index_for_direction(Direction::Left, self.core.config.wrap_layout())
-                {
-                    self.set_active_workspace(index);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::RightWorkspace) => {
-                if let Some(index) = self
-                    .core
-                    .workspace_manager
-                    .workspace_index_for_direction(Direction::Right, self.core.config.wrap_layout())
-                {
-                    self.set_active_workspace(index);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::NextWorkspace) => {
+            KeyAction::WmAction(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Next)) => {
                 if let Some(index) = self.core.workspace_manager.next_workspace_index(self.core.config.wrap_cycle()) {
                     self.set_active_workspace(index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::PrevWorkspace) => {
+            KeyAction::WmAction(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Previous)) => {
                 if let Some(index) = self.core.workspace_manager.prev_workspace_index(self.core.config.wrap_cycle()) {
                     self.set_active_workspace(index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::Workspace1) => self.toggle_active_workspace(0),
-            KeyAction::WmAction(WmShortcutAction::Workspace2) => self.toggle_active_workspace(1),
-            KeyAction::WmAction(WmShortcutAction::Workspace3) => self.toggle_active_workspace(2),
-            KeyAction::WmAction(WmShortcutAction::Workspace4) => self.toggle_active_workspace(3),
-            KeyAction::WmAction(WmShortcutAction::Workspace5) => self.toggle_active_workspace(4),
-            KeyAction::WmAction(WmShortcutAction::Workspace6) => self.toggle_active_workspace(5),
-            KeyAction::WmAction(WmShortcutAction::Workspace7) => self.toggle_active_workspace(6),
-            KeyAction::WmAction(WmShortcutAction::Workspace8) => self.toggle_active_workspace(7),
-            KeyAction::WmAction(WmShortcutAction::Workspace9) => self.toggle_active_workspace(8),
-            KeyAction::WmAction(WmShortcutAction::Workspace10) => self.toggle_active_workspace(9),
-            KeyAction::WmAction(WmShortcutAction::Workspace11) => self.toggle_active_workspace(10),
-            KeyAction::WmAction(WmShortcutAction::Workspace12) => self.toggle_active_workspace(11),
+            KeyAction::WmAction(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Number(num))) => self.toggle_active_workspace(num),
             KeyAction::WmAction(WmShortcutAction::AddWorkspace) => self.append_workspace(),
             KeyAction::WmAction(WmShortcutAction::AddAdjacentWorkspace) => {
                 let cur_num = self.core.workspace_manager.active_workspace_index();
@@ -628,153 +526,38 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 let cur_num = self.core.workspace_manager.active_workspace_index();
                 self.remove_workspace(cur_num);
             }
-            KeyAction::WmAction(WmShortcutAction::MoveUpWorkspace) => {
+            KeyAction::WmAction(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Direction(direction))) => {
                 if let Some(window) = focused_window()
-                    && let Some(new_index) = self.move_window_to_workspace_in_direction(&window, Direction::Up)
+                    && let Some(new_index) = self.move_window_to_workspace_in_direction(&window, direction)
                 {
                     self.set_active_workspace(new_index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::MoveDownWorkspace) => {
-                if let Some(window) = focused_window()
-                    && let Some(new_index) = self.move_window_to_workspace_in_direction(&window, Direction::Down)
-                {
-                    self.set_active_workspace(new_index);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveLeftWorkspace) => {
-                if let Some(window) = focused_window()
-                    && let Some(new_index) = self.move_window_to_workspace_in_direction(&window, Direction::Left)
-                {
-                    self.set_active_workspace(new_index);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveRightWorkspace) => {
-                if let Some(window) = focused_window()
-                    && let Some(new_index) = self.move_window_to_workspace_in_direction(&window, Direction::Right)
-                {
-                    self.set_active_workspace(new_index);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MovePrevWorkspace) => {
+            KeyAction::WmAction(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Previous)) => {
                 if let Some(window) = focused_window()
                     && let Some(new_index) = self.move_window_to_previous_workspace(&window)
                 {
                     self.set_active_workspace(new_index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::MoveNextWorkspace) => {
+            KeyAction::WmAction(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Next)) => {
                 if let Some(window) = focused_window()
                     && let Some(new_index) = self.move_window_to_next_workspace(&window)
                 {
                     self.set_active_workspace(new_index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace1) => {
+            KeyAction::WmAction(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Number(num))) => {
                 if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 0)
+                    && self.move_window_to_workspace_index(&window, num)
                 {
-                    self.set_active_workspace(0);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace2) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 1)
-                {
-                    self.set_active_workspace(1);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace3) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 2)
-                {
-                    self.set_active_workspace(2);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace4) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 3)
-                {
-                    self.set_active_workspace(3);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace5) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 4)
-                {
-                    self.set_active_workspace(4);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace6) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 5)
-                {
-                    self.set_active_workspace(5);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace7) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 6)
-                {
-                    self.set_active_workspace(6);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace8) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 7)
-                {
-                    self.set_active_workspace(7);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace9) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 8)
-                {
-                    self.set_active_workspace(8);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace10) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 9)
-                {
-                    self.set_active_workspace(9);
+                    self.set_active_workspace(num);
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace11) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 10)
-                {
-                    self.set_active_workspace(10);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveWorkspace12) => {
-                if let Some(window) = focused_window()
-                    && self.move_window_to_workspace_index(&window, 11)
-                {
-                    self.set_active_workspace(11);
-                }
-            }
-
-            KeyAction::WmAction(WmShortcutAction::MoveToMonitorDown) => {
+            KeyAction::WmAction(WmShortcutAction::MoveWindowToMonitor(direction)) => {
                 if let Some(window) = focused_window() {
-                    self.move_window_to_output_in_direction(&window, Direction::Down);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveToMonitorLeft) => {
-                if let Some(window) = focused_window() {
-                    self.move_window_to_output_in_direction(&window, Direction::Left);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveToMonitorRight) => {
-                tracing::debug!("move to monitor right");
-                if let Some(window) = focused_window() {
-                    self.move_window_to_output_in_direction(&window, Direction::Right);
-                }
-            }
-            KeyAction::WmAction(WmShortcutAction::MoveToMonitorUp) => {
-                if let Some(window) = focused_window() {
-                    self.move_window_to_output_in_direction(&window, Direction::Up);
+                    self.move_window_to_output_in_direction(&window, direction);
                 }
             }
 

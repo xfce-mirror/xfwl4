@@ -131,7 +131,7 @@ pub struct StackResult {
     pub needs_attention: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FillMode {
     Horizontal,
     Vertical,
