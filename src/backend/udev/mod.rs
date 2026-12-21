@@ -40,7 +40,14 @@
 // FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 // DEALINGS IN THE SOFTWARE.
 
-use std::{collections::hash_map::HashMap, fs::OpenOptions, os::fd::OwnedFd, path::PathBuf};
+use std::{
+    collections::hash_map::HashMap,
+    fs::OpenOptions,
+    os::fd::OwnedFd,
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant},
+};
 
 use crate::{
     backend::{
@@ -60,6 +67,7 @@ use crate::{
 };
 
 use anyhow::{Context, anyhow};
+use rustix::io::Errno;
 use smithay::{
     backend::{
         allocator::{Fourcc, Modifier, dmabuf::Dmabuf, gbm::GbmDevice},
@@ -71,7 +79,10 @@ use smithay::{
             gles::{Capability, GlesRenderer},
             multigpu::{GpuManager, MultiTexture, gbm::GbmGlesBackend},
         },
-        session::{Event as SessionEvent, Session, libseat::LibSeatSession},
+        session::{
+            Event as SessionEvent, Session,
+            libseat::{self, LibSeatSession},
+        },
         udev::{UdevBackend, UdevEvent, primary_gpu},
     },
     input::keyboard::LedState,
@@ -95,6 +106,9 @@ pub mod device;
 mod handlers;
 pub mod input_handler;
 pub mod render;
+
+const PRIMARY_GPU_INIT_TIMEOUT: Duration = Duration::from_secs(5);
+const PRIMARY_GPU_INIT_RETRY_INTERVAL: Duration = Duration::from_millis(100);
 
 type GbmGpuManager = GpuManager<GbmGlesBackend<GlesRenderer, DrmDeviceFd>>;
 
@@ -485,9 +499,19 @@ pub fn init(config: UdevConfig) -> anyhow::Result<(EventLoop<'static, Xfwl4State
 
     if let Some((device_id, path)) = primary_device {
         let node = DrmNode::from_dev_id(device_id).context("Failed to get primary GPU node")?;
-        state
-            .device_added(handle.clone(), node, path)
-            .context("Failed to initialize primary GPU node")?;
+
+        let start = Instant::now();
+        loop {
+            match state.device_added(handle.clone(), node, path) {
+                Err(DeviceAddError::DeviceOpen(libseat::Error::FailedToOpenDevice(errno)))
+                    if errno == Errno::BUSY && start.elapsed() < PRIMARY_GPU_INIT_TIMEOUT =>
+                {
+                    tracing::info!("Primary GPU is busy; waiting for previous DRM master to release the device");
+                    thread::sleep(PRIMARY_GPU_INIT_RETRY_INTERVAL);
+                }
+                res => break res.context("Failed to initialize primary GPU node"),
+            }
+        }?;
     }
 
     let primary_device_id = primary_device.map(|(device_id, _)| device_id);
