@@ -2555,7 +2555,7 @@ dependencies = [
 
 [[package]]
 name = "test-clients"
-version = "4.21.3+dev"
+version = "4.21.4"
 dependencies = [
  "bitflags",
  "clap",
@@ -3575,7 +3575,7 @@ dependencies = [
 
 [[package]]
 name = "xfwl4"
-version = "4.21.3+dev"
+version = "4.21.4"
 dependencies = [
  "anyhow",
  "bitflags",
