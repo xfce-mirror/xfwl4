@@ -304,7 +304,14 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
         if let Some(previous_focus) = previous_focus {
             self.focus_target(previous_focus, SERIAL_COUNTER.next_serial(), None);
+        } else if self
+            .core
+            .current_keyboard_focus()
+            .is_some_and(|focus| matches!(focus, KeyboardFocusTarget::LockSurface(_)))
+        {
+            self.update_focus_target(None, SERIAL_COUNTER.next_serial(), None);
         }
+
         self.core.set_pointer_focus_dirty();
         self.schedule_render();
     }
