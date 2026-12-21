@@ -30,7 +30,10 @@ use smithay::{
     desktop::PopupManager,
     input::tablet::{TabletSeatTrait, tool::ProximityOutEvent},
     output::{Output, WeakOutput},
-    reexports::wayland_server::{DisplayHandle, Resource, backend::ClientId, protocol::wl_output::WlOutput},
+    reexports::{
+        wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1,
+        wayland_server::{DisplayHandle, Resource, backend::ClientId, protocol::wl_output::WlOutput},
+    },
     utils::{IsAlive, SERIAL_COUNTER},
     wayland::{
         compositor,
@@ -430,6 +433,16 @@ impl<BackendData: Backend + 'static> SessionLockHandler for Xfwl4State<BackendDa
 
     fn unlock(&mut self) {
         if let LockState::Locked { previous_focus, .. } = &self.core.protocol_delegates.ext_session_lock_state.state {
+            self.finish_session_unlock(previous_focus.clone());
+        }
+    }
+
+    fn lock_destroyed(&mut self, lock: &ExtSessionLockV1) {
+        if let LockState::Locking {
+            locker, previous_focus, ..
+        } = &self.core.protocol_delegates.ext_session_lock_state.state
+            && locker.ext_session_lock() == lock
+        {
             self.finish_session_unlock(previous_focus.clone());
         }
     }
