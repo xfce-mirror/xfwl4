@@ -36,7 +36,7 @@ image = { version = "0.25.1", default-features = false, features = ["png"] }
 indexmap = "2"
 input = { version = "0.10.0", default-features = false, features = ["libinput_1_28"] }
 libc = "0.2.183"
-libdisplay-info = "0.3.0"
+libdisplay-info = "0.4.0"
 pango = "0.22"
 pangocairo = "0.22"
 prettyplease = "0.3"
