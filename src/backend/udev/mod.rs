@@ -56,7 +56,6 @@ use crate::{
     },
     core::{
         config::PointerConfig,
-        input_handler::KeyAction,
         state::{Xfwl4Core, Xfwl4State},
         util::ClientExt,
     },
@@ -420,10 +419,7 @@ pub fn init(config: UdevConfig) -> anyhow::Result<(EventLoop<'static, Xfwl4State
             let handle = handle.clone();
             move |event, _, state| {
                 if let Some(input) = state.backend.translate_input_event(event, handle.clone()) {
-                    let key_action = state.dispatch_translated_input(input);
-                    if !matches!(key_action, KeyAction::None) {
-                        tracing::warn!("Unhandled key action {key_action:?} returned to backend");
-                    }
+                    state.dispatch_translated_input(input);
                 }
             }
         })

@@ -342,14 +342,19 @@ impl<BackendData: Backend + 'static> TabwinKeyboardGrab<BackendData> {
         raw_keysym: Option<Keysym>,
         serial: Serial,
     ) {
-        let next_key = data.core.shortcuts_state.wm_shortcut_key_for(WmShortcutAction::CycleWindows);
-        let prev_key = data.core.shortcuts_state.wm_shortcut_key_for(WmShortcutAction::CycleReverseWindows);
+        let next_key = data.core.input_state.keyboard.wm_shortcut_key_for(WmShortcutAction::CycleWindows);
+        let prev_key = data
+            .core
+            .input_state
+            .keyboard
+            .wm_shortcut_key_for(WmShortcutAction::CycleReverseWindows);
         let next_prev_modifiers =
             next_key.map_or(ModifierType::empty(), |key| key.modifiers) | prev_key.map_or(ModifierType::empty(), |key| key.modifiers);
 
         let resolve_action = |modifier_mask| {
-            data.resolve_configured_wm_shortcut_action(modifier_mask, keysym)
-                .or_else(|| raw_keysym.and_then(|keysym| data.resolve_configured_wm_shortcut_action(modifier_mask, keysym)))
+            data.core
+                .resolve_configured_wm_shortcut_action(modifier_mask, keysym)
+                .or_else(|| raw_keysym.and_then(|keysym| data.core.resolve_configured_wm_shortcut_action(modifier_mask, keysym)))
         };
 
         let action = resolve_action(modifier_mask).filter(|action| {
@@ -425,8 +430,12 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
         } else if state == KeyState::Pressed {
             self.navigate(data, handle, modifier_mask, keysym, raw_keysym, serial);
         } else {
-            let next_key = data.core.shortcuts_state.wm_shortcut_key_for(WmShortcutAction::CycleWindows);
-            let prev_key = data.core.shortcuts_state.wm_shortcut_key_for(WmShortcutAction::CycleReverseWindows);
+            let next_key = data.core.input_state.keyboard.wm_shortcut_key_for(WmShortcutAction::CycleWindows);
+            let prev_key = data
+                .core
+                .input_state
+                .keyboard
+                .wm_shortcut_key_for(WmShortcutAction::CycleReverseWindows);
             let next_prev_modifiers =
                 next_key.map_or(ModifierType::empty(), |key| key.modifiers) | prev_key.map_or(ModifierType::empty(), |key| key.modifiers);
 
@@ -459,7 +468,7 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
         if !self.buffered_keystrokes.is_empty() {
             let buffered_keystrokes = std::mem::take(&mut self.buffered_keystrokes);
             data.core.loop_handle.insert_idle(|data| {
-                let scope = data.current_shortcut_scope();
+                let scope = data.core.current_shortcut_scope();
 
                 for Keystroke {
                     keycode,
@@ -472,7 +481,10 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
                     mods_changed,
                 } in buffered_keystrokes
                 {
-                    if let Some(action) = data.resolve_key_action(state, keycode, keysym, raw_keysym, modifier_mask, scope) {
+                    if let Some(action) = data
+                        .core
+                        .resolve_key_action(state, keycode, keysym, raw_keysym, modifier_mask, scope)
+                    {
                         data.process_common_key_action(action, serial);
                     } else if let Some(keyboard) = data.core.seat.get_keyboard() {
                         keyboard.input_forward(data, keycode, state, serial, time, mods_changed);
@@ -498,9 +510,12 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             };
 
             if let Some((keysym, keycode)) = self.core.cycling_state.take_pending_cycle_key() {
-                self.core.shortcuts_state.unsuppress_key(keysym);
+                self.core.input_state.keyboard.unsuppress_key(keysym);
                 let time = self.core.now_input();
-                self.core.input_state.drive_key_repeat(&keyboard, keycode, KeyState::Pressed, time);
+                self.core
+                    .input_state
+                    .keyboard
+                    .drive_key_repeat(&keyboard, keycode, KeyState::Pressed, time);
             }
 
             keyboard.set_grab(self, grab, SERIAL_COUNTER.next_serial());

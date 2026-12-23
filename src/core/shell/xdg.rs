@@ -192,14 +192,14 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
     }
 
     fn parent_changed(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+        if let Some(window) = self.core.window_for_surface(surface.wl_surface()) {
             let parent = compositor::with_states(surface.wl_surface(), |states| {
                 states.data_map.get::<XdgToplevelSurfaceData>().and_then(|data| {
                     data.lock()
                         .unwrap()
                         .parent
                         .as_ref()
-                        .and_then(|wl_surface| self.window_for_surface(wl_surface))
+                        .and_then(|wl_surface| self.core.window_for_surface(wl_surface))
                 })
             });
             self.set_window_parent(&window, parent);
@@ -207,7 +207,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
     }
 
     fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
-        if let Some(window) = self.window_for_surface(surface.wl_surface())
+        if let Some(window) = self.core.window_for_surface(surface.wl_surface())
             && let Some(seat) = Seat::from_resource(&seat)
         {
             self.start_window_move(window, seat, serial, GrabTrigger::Pointer);
@@ -215,7 +215,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
     }
 
     fn resize_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial, edges: xdg_toplevel::ResizeEdge) {
-        if let Some(window) = self.window_for_surface(surface.wl_surface())
+        if let Some(window) = self.core.window_for_surface(surface.wl_surface())
             && let Some(seat) = Seat::from_resource(&seat)
         {
             self.start_window_resize(window, seat, serial, edges.into(), GrabTrigger::Pointer);
@@ -224,7 +224,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
 
     fn ack_configure(&mut self, surface: WlSurface, configure: Configure) {
         if let Configure::Toplevel(configure) = configure
-            && let Some(window) = self.window_for_surface(&surface)
+            && let Some(window) = self.core.window_for_surface(&surface)
         {
             use xdg_decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode;
             let is_ssd = configure
@@ -315,7 +315,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
             );
             surface.with_pending_state(|state| state.states.set(xdg_toplevel::State::Fullscreen));
             send_unfulfilled_configure(&surface);
-        } else if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+        } else if let Some(window) = self.core.window_for_surface(surface.wl_surface()) {
             self.set_window_fullscreen(&window, wl_output.as_ref().and_then(Output::from_resource));
         } else {
             send_unfulfilled_configure(&surface);
@@ -327,7 +327,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
             pending.pending_fullscreen = (false, None);
             surface.with_pending_state(|state| state.states.unset(xdg_toplevel::State::Fullscreen));
             send_unfulfilled_configure(&surface);
-        } else if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+        } else if let Some(window) = self.core.window_for_surface(surface.wl_surface()) {
             self.set_window_unfullscreen(&window);
         } else {
             send_unfulfilled_configure(&surface);
@@ -341,7 +341,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
                 surface.with_pending_state(|state| state.states.set(xdg_toplevel::State::Maximized));
             }
             send_unfulfilled_configure(&surface);
-        } else if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+        } else if let Some(window) = self.core.window_for_surface(surface.wl_surface()) {
             self.set_window_maximized(&window, FillMode::Both, None);
         } else {
             send_unfulfilled_configure(&surface);
@@ -353,7 +353,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
             pending.pending_maximize = false;
             surface.with_pending_state(|state| state.states.unset(xdg_toplevel::State::Maximized));
             send_unfulfilled_configure(&surface);
-        } else if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+        } else if let Some(window) = self.core.window_for_surface(surface.wl_surface()) {
             self.set_window_unmaximized(&window, None);
         } else {
             send_unfulfilled_configure(&surface);
@@ -533,7 +533,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+        if let Some(window) = self.core.window_for_surface(surface.wl_surface()) {
             if self.core.cycling_state.is_tabwin_window(&window) {
                 self.clear_window_cycling_state();
             }
@@ -573,7 +573,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
         if focused_surface.as_ref() == Some(surface.wl_surface())
             && let Some(parent_focus) = surface
                 .get_parent_surface()
-                .and_then(|parent| self.keyboard_focus_target_for_surface(&parent))
+                .and_then(|parent| self.core.keyboard_focus_target_for_surface(&parent))
         {
             self.focus_target(parent_focus, SERIAL_COUNTER.next_serial(), None);
         }
@@ -589,7 +589,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
 
 impl<BackendData: Backend> XdgDialogHandler for Xfwl4State<BackendData> {
     fn dialog_hint_changed(&mut self, surface: ToplevelSurface, _hint: ToplevelDialogHint) {
-        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+        if let Some(window) = self.core.window_for_surface(surface.wl_surface()) {
             self.update_window_capabilities(&window);
         }
     }
@@ -623,26 +623,6 @@ impl WindowElement {
 }
 
 impl<BackendData: Backend> Xfwl4State<BackendData> {
-    fn keyboard_focus_target_for_surface(&self, surface: &WlSurface) -> Option<KeyboardFocusTarget> {
-        self.core
-            .shell_state
-            .popup_manager
-            .find_popup(surface)
-            .map(KeyboardFocusTarget::from)
-            .or_else(|| self.window_for_surface(surface).map(KeyboardFocusTarget::from))
-            .or_else(|| {
-                self.core
-                    .workspace_manager
-                    .outputs()
-                    .find_map(|output| {
-                        layer_map_for_output(output)
-                            .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
-                            .cloned()
-                    })
-                    .map(KeyboardFocusTarget::from)
-            })
-    }
-
     pub(super) fn unconstrain_popup(&self, popup: &PopupSurface) {
         let workspace = self.core.workspace_manager.active_workspace();
 

@@ -205,7 +205,7 @@ impl<BackendData: Backend> XdgDecorationHandler for Xfwl4State<BackendData> {
     }
 
     fn decoration_destroyed(&mut self, toplevel: ToplevelSurface) {
-        if let Some(window) = self.window_for_surface(toplevel.wl_surface()) {
+        if let Some(window) = self.core.window_for_surface(toplevel.wl_surface()) {
             self.disable_decorations_for_window(&window);
         }
     }
@@ -274,7 +274,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     }
 
     fn update_decoration_state_for_kde(&mut self, surface: &WlSurface, mode: XdgDecorationMode) {
-        if let Some(window) = self.window_for_surface(surface) {
+        if let Some(window) = self.core.window_for_surface(surface) {
             self.apply_decoration_state_for_kde(&window, mode);
         } else if let Some(kde_decoration) = self.core.protocol_delegates.decoration_state.kde_decorations.get_mut(&surface.id()) {
             kde_decoration.pending_mode = Some(mode);

@@ -47,7 +47,7 @@ use gettextrs::gettext;
 use smithay::wayland::{commit_timing::CommitTimerStateUserData, drm_syncobj::DrmSyncobjCachedState};
 
 use smithay::{
-    backend::renderer::utils::on_commit_buffer_handler,
+    backend::{input::InputTime, renderer::utils::on_commit_buffer_handler},
     desktop::{LayerSurface, PopupKind, PopupManager, WindowSurface, space::SpaceElement},
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
     output::WeakOutput,
@@ -145,6 +145,10 @@ impl ShellState {
             pending_layer_surfaces: HashMap::new(),
             not_responding_dialogs: Vec::new(),
         }
+    }
+
+    pub(in crate::core) fn popup_manager(&self) -> &PopupManager {
+        &self.popup_manager
     }
 
     pub(in crate::core) fn popup_manager_mut(&mut self) -> &mut PopupManager {
@@ -251,7 +255,7 @@ pub struct WindowPropsInner {
     pub toplevel_icon_state_hash: u64,
     pub window_icon: IconSource,
     pub urgent: DemandsAttentionState,
-    pub last_user_interaction: Option<Time<Monotonic>>,
+    pub last_user_interaction: Option<InputTime>,
     pub last_capabilities: Option<WindowCapabilities>,
     pub last_titlebar_buttons: Option<WindowCapabilities>,
     pub last_bbox: Option<Rectangle<i32, Logical>>,
@@ -375,7 +379,7 @@ impl<BackendData: Backend> CompositorHandler for Xfwl4State<BackendData> {
             while let Some(parent) = get_parent(&root) {
                 root = parent;
             }
-            if let Some(window) = self.window_for_surface(&root) {
+            if let Some(window) = self.core.window_for_surface(&root) {
                 window.0.on_commit();
 
                 // A client that resizes itself, or that only now acked the configure giving it
@@ -454,7 +458,7 @@ impl<BackendData: Backend> CompositorHandler for Xfwl4State<BackendData> {
             .retain(|a_surface, _| surface != a_surface);
         self.schedule_render();
 
-        if let Some(window) = self.window_for_surface(surface) {
+        if let Some(window) = self.core.window_for_surface(surface) {
             match window.0.underlying_surface() {
                 WindowSurface::Wayland(_) => {
                     if window.has_decorations() {
@@ -532,19 +536,6 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
         }
     }
 
-    pub(in crate::core) fn window_for_surface(&self, surface: &WlSurface) -> Option<WindowElement> {
-        self.core
-            .workspace_manager
-            .find_window(|window| window.wl_surface().map(|s| &*s == surface).unwrap_or(false))
-            .or_else(|| {
-                self.core
-                    .shell_state
-                    .pending_xdg_toplevels
-                    .get(surface)
-                    .map(|pending| pending.window.clone())
-            })
-    }
-
     fn ensure_initial_configure(&mut self, surface: &WlSurface) {
         with_surface_tree_upward(
             surface,
@@ -556,7 +547,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             |_, _, _| true,
         );
 
-        if let Some(window) = self.window_for_surface(surface) {
+        if let Some(window) = self.core.window_for_surface(surface) {
             // send the initial configure if relevant
             #[cfg_attr(not(feature = "xwayland"), allow(irrefutable_let_patterns))]
             if let Some(toplevel) = window.0.toplevel() {
@@ -679,6 +670,17 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
 }
 
 impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
+    pub(in crate::core) fn window_for_surface(&self, surface: &WlSurface) -> Option<WindowElement> {
+        self.workspace_manager
+            .find_window(|window| window.wl_surface().map(|s| &*s == surface).unwrap_or(false))
+            .or_else(|| {
+                self.shell_state
+                    .pending_xdg_toplevels
+                    .get(surface)
+                    .map(|pending| pending.window.clone())
+            })
+    }
+
     fn ping_window(&self, window: &WindowElement) {
         match window.0.underlying_surface() {
             WindowSurface::Wayland(toplevel_surface) => self.xdg_send_client_ping(toplevel_surface.client(), window),

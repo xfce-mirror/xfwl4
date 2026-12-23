@@ -357,7 +357,7 @@ impl<BackendData: Backend + 'static> SessionManagementHandler for Xfwl4State<Bac
     fn add_toplevel(&mut self, creator: ToplevelSessionCreator) {
         let now = now_msec().unwrap_or(0);
 
-        if let Some(window) = self.window_for_surface(creator.surface().wl_surface())
+        if let Some(window) = self.core.window_for_surface(creator.surface().wl_surface())
             && let Some(session_data) = self
                 .core
                 .protocol_delegates
@@ -387,7 +387,7 @@ impl<BackendData: Backend + 'static> SessionManagementHandler for Xfwl4State<Bac
     fn restore_toplevel(&mut self, creator: ToplevelSessionCreator) {
         let now = now_msec().unwrap_or(0);
 
-        if let Some(window) = self.window_for_surface(creator.surface().wl_surface())
+        if let Some(window) = self.core.window_for_surface(creator.surface().wl_surface())
             && let Some(session_data) = self
                 .core
                 .protocol_delegates

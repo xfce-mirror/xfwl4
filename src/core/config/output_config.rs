@@ -1060,7 +1060,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
     }
 
     pub(in crate::core) fn update_pointer_output(&mut self) {
-        let output = self.output_under_pointer();
+        let output = self.core.output_under_pointer();
         let seat = self.core.seat.clone();
         self.core
             .outputs_config

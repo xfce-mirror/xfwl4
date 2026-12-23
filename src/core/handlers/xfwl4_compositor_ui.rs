@@ -258,7 +258,7 @@ impl<BackendData: Backend + 'static> CompositorUiHandler for Xfwl4State<BackendD
                 // Pointer focus will still be on the anchor window at this point, so let's
                 // move it back to whatever surface is under the pointer.
                 let pointer_loc = pointer.current_location();
-                let focus_surface = self.surface_under(pointer_loc);
+                let focus_surface = self.core.surface_under(pointer_loc);
                 let time = self.core.now_input();
                 self.warp_pointer(pointer_loc, focus_surface, SERIAL_COUNTER.next_serial(), time);
             }

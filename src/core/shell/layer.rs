@@ -36,7 +36,10 @@ use smithay::{
 
 use crate::{
     backend::Backend,
-    core::{focus::KeyboardFocusTarget, state::Xfwl4State},
+    core::{
+        focus::KeyboardFocusTarget,
+        state::{Xfwl4Core, Xfwl4State},
+    },
 };
 
 #[derive(Debug, Default)]
@@ -197,23 +200,6 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         }
     }
 
-    pub(in crate::core) fn layer_surface_with_exclusive_focus(&self) -> Option<LayerSurface> {
-        self.core.shell_state.layer_surfaces().rev().find_map(|layer| {
-            let exclusive = layer.with_cached_state(|data| {
-                data.keyboard_interactivity == KeyboardInteractivity::Exclusive
-                    && (data.layer == Layer::Top || data.layer == Layer::Overlay)
-            });
-            if exclusive {
-                self.core.workspace_manager.outputs().find_map(|o| {
-                    let map = layer_map_for_output(o);
-                    map.layers().find(|l| l.layer_surface() == &layer && l.is_mapped()).cloned()
-                })
-            } else {
-                None
-            }
-        })
-    }
-
     pub(in crate::core) fn ensure_layer_initial_configure(&mut self, surface: &WlSurface) {
         if let Some((layer, output)) = {
             self.core.workspace_manager.outputs().find_map(|o| {
@@ -331,4 +317,23 @@ fn requested_output_for_layer_surface(surface: &LayerSurface) -> Option<Output> 
         .get::<RequestedOutput>()
         .and_then(|requested_output| requested_output.0.as_ref())
         .and_then(WeakOutput::upgrade)
+}
+
+impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
+    pub(in crate::core) fn layer_surface_with_exclusive_focus(&self) -> Option<LayerSurface> {
+        self.shell_state.layer_surfaces().rev().find_map(|layer| {
+            let exclusive = layer.with_cached_state(|data| {
+                data.keyboard_interactivity == KeyboardInteractivity::Exclusive
+                    && (data.layer == Layer::Top || data.layer == Layer::Overlay)
+            });
+            if exclusive {
+                self.workspace_manager.outputs().find_map(|o| {
+                    let map = layer_map_for_output(o);
+                    map.layers().find(|l| l.layer_surface() == &layer && l.is_mapped()).cloned()
+                })
+            } else {
+                None
+            }
+        })
+    }
 }

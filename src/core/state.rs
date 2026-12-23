@@ -83,7 +83,6 @@ use smithay::{
         idle_notify::IdleNotifierState,
         image_copy_capture::ImageCopyCaptureState,
         input_method::InputMethodManagerState,
-        keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState,
         output::OutputManagerState,
         pointer_constraints::PointerConstraintsState,
         pointer_gestures::PointerGesturesState,
@@ -115,9 +114,7 @@ use tracing::{error, info, warn};
 use crate::{
     backend::{Backend, BackendType},
     core::{
-        config::{
-            DEFAULT_KEY_REPEAT_DELAY, DEFAULT_KEY_REPEAT_RATE, KeyboardConfig, OutputsConfig, ShortcutsState, UiSettings, Xfwl4Config,
-        },
+        config::{DEFAULT_KEY_REPEAT_DELAY, DEFAULT_KEY_REPEAT_RATE, KeyboardConfig, OutputsConfig, UiSettings, Xfwl4Config},
         cursor::{CursorState, CursorTheme},
         cycle::CyclingState,
         drawing::decorations::{DecorBackgroundState, DecorButtonName, DecorButtonState, DecorationResources, DecorationTheme},
@@ -125,7 +122,7 @@ use crate::{
             AccessibilityState, DecorationState, ExtImageCaptureSourceState, ExtSessionLockState, ForeignToplevelState, ProtocolDelegates,
             SessionState, xfwl4_compositor_ui::WindowMenuState,
         },
-        input_handler::InputState,
+        input::InputState,
         shell::{GrabState, ShellState, ssd::DecorationInput},
         util::{CalloopChildSource, ChildExited, ClientExt, FdoIconTheme, LaptopLidState, get_laptop_lid_state},
         workspaces::WorkspaceManager,
@@ -223,7 +220,6 @@ pub struct Xfwl4Core<BackendData: Backend + 'static> {
     pub(in crate::core) compositor_ui_state: CompositorUiState,
     pub(in crate::core) protocol_delegates: ProtocolDelegates<BackendData>,
     pub(in crate::core) shell_state: ShellState,
-    pub(in crate::core) shortcuts_state: ShortcutsState,
 
     pub(in crate::core) cursor_state: CursorState,
 
@@ -346,10 +342,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             .expect("Failed to initialize the keyboard")
             .set_compositor_side_repeat(true);
         let keyboard_config = KeyboardConfig::new(handle.clone());
-        let input_state = InputState::new(handle.clone());
-
-        let shortcuts_state = ShortcutsState::new::<BackendData>(handle.clone());
-        let keyboard_shortcuts_inhibit_state = KeyboardShortcutsInhibitState::new::<Self>(&dh);
+        let input_state = InputState::new(&dh, handle.clone());
 
         let ext_idle_notifier_state = IdleNotifierState::new(&dh, handle.clone());
         IdleInhibitManagerState::new::<Self>(&dh);
@@ -469,7 +462,6 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     foreign_toplevel_state,
                     fractional_scale_manager_state,
                     image_copy_capture_state,
-                    keyboard_shortcuts_inhibit_state,
                     output_manager_state,
                     presentation_state,
                     primary_selection_state,
@@ -500,7 +492,6 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 seat,
                 pointer,
                 keyboard_config,
-                shortcuts_state,
                 clock,
                 subprocess_environment: HashMap::new(),
                 session_app_pid: None,

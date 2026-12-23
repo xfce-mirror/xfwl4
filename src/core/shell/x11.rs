@@ -606,7 +606,7 @@ impl<BackendData: Backend> XwmHandler for Xfwl4State<BackendData> {
     }
 
     fn property_notify(&mut self, _xwm: XwmId, surface: X11Surface, property: WmWindowProperty) {
-        if let Some(window) = surface.wl_surface().and_then(|surf| self.window_for_surface(&surf)) {
+        if let Some(window) = surface.wl_surface().and_then(|surf| self.core.window_for_surface(&surf)) {
             match property {
                 WmWindowProperty::Title => self.core.toplevel_changed(
                     &window,
@@ -739,7 +739,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             let _ = surface.set_modal(modal);
 
             if let Some(wl_surface) = surface.wl_surface()
-                && let Some(window) = self.window_for_surface(&wl_surface)
+                && let Some(window) = self.core.window_for_surface(&wl_surface)
             {
                 self.update_window_capabilities(&window);
             }

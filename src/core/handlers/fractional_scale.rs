@@ -75,12 +75,14 @@ impl<BackendData: Backend> FractionalScaleHandler for Xfwl4State<BackendData> {
                     if root != surface {
                         with_states(&root, |states| {
                             surface_primary_scanout_output(&root, states).or_else(|| {
-                                self.window_for_surface(&root)
+                                self.core
+                                    .window_for_surface(&root)
                                     .and_then(|window| self.core.workspace_manager.outputs_for_window(&window).first().cloned())
                             })
                         })
                     } else {
-                        self.window_for_surface(&root)
+                        self.core
+                            .window_for_surface(&root)
                             .and_then(|window| self.core.workspace_manager.outputs_for_window(&window).first().cloned())
                     }
                 })

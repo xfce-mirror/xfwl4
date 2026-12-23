@@ -24,7 +24,7 @@ pub mod drawing;
 mod edge;
 pub mod focus;
 pub mod handlers;
-pub mod input_handler;
+pub mod input;
 mod placement;
 pub mod render;
 mod scene;

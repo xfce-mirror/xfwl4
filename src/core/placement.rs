@@ -215,7 +215,9 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 && self.core.config.prevent_focus_stealing()
                 && !self.core.take_valid_pending_activation(window)
             {
-                let current_focus_window = current_focus.wl_surface().and_then(|surface| self.window_for_surface(&surface));
+                let current_focus_window = current_focus
+                    .wl_surface()
+                    .and_then(|surface| self.core.window_for_surface(&surface));
                 let foreground_fullscreen = output.and_then(|output| {
                     self.core
                         .workspace_manager

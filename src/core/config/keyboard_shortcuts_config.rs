@@ -21,7 +21,7 @@ use anyhow::anyhow;
 use calloop::channel::{Channel, channel};
 use xfce4_kbd_private::{ShortcutManualExt, ShortcutsProvider, ShortcutsProviderExt};
 
-use crate::core::config::{ShortcutKey, keyboard_shortcuts::parse_accelerator};
+use crate::core::{config::keyboard_shortcuts::parse_accelerator, input::ShortcutKey};
 
 #[derive(Debug)]
 pub struct KeyboardShorctutsConfig<ActionType> {
@@ -91,11 +91,11 @@ where
         (rx, config)
     }
 
-    pub(super) fn set_action_for_shortcut(&mut self, key: ShortcutKey, action: ActionType) {
+    pub(in crate::core) fn set_action_for_shortcut(&mut self, key: ShortcutKey, action: ActionType) {
         self.shortcuts.insert(key, action);
     }
 
-    pub(super) fn remove_shortcut(&mut self, key: &ShortcutKey) {
+    pub(in crate::core) fn remove_shortcut(&mut self, key: &ShortcutKey) {
         self.shortcuts.remove(key);
     }
 

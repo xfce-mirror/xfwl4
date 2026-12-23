@@ -15,119 +15,13 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::{collections::HashSet, ffi::OsString, fmt, str::FromStr};
+use std::{ffi::OsString, str::FromStr};
 
 use anyhow::anyhow;
-use calloop::{LoopHandle, channel::Event};
-use gtk::gdk::{self, ModifierType};
+use gtk::gdk::ModifierType;
 use xkbcommon::xkb::Keysym;
 
-use crate::{
-    backend::Backend,
-    core::{
-        config::{KeyboardShorctutsConfig, keyboard_shortcuts_config::ShortcutChange},
-        placement::FillMode,
-        shell::TileMode,
-        state::Xfwl4State,
-        util::Direction,
-    },
-};
-
-/// Ignore caps lock (`LOCK_MASK`) and num lock (`MOD2_MASK`) when matching shortcuts.
-///
-/// We should also ignore scroll lock, but xkbcommon doesn't expose a name for it, and finding it
-/// would require annoying runtime detection that would have to be redone whenever the keymap
-/// changes.  Often scroll lock isn't mapped as a modifier (and it's uncommon to be use the key
-/// anyway), so hopefully this is ok.
-pub const IGNORED_MODIFIERS: ModifierType =
-    ModifierType::from_bits_truncate(ModifierType::LOCK_MASK.bits() | ModifierType::MOD2_MASK.bits());
-
-pub struct ShortcutsState {
-    wm_shortcuts: KeyboardShorctutsConfig<WmShortcutAction>,
-    command_shortcuts: KeyboardShorctutsConfig<CommandShortcut>,
-    suppressed_keys: HashSet<Keysym>,
-}
-
-impl ShortcutsState {
-    pub fn new<BackendData>(handle: LoopHandle<'_, Xfwl4State<BackendData>>) -> Self
-    where
-        BackendData: Backend + 'static,
-    {
-        fn handle_shortcut_change<ActionType>(shortcuts: &mut KeyboardShorctutsConfig<ActionType>, event: Event<ShortcutChange<ActionType>>)
-        where
-            ActionType: FromStr + Clone + PartialEq + 'static,
-            <ActionType as FromStr>::Err: fmt::Display,
-        {
-            match event {
-                Event::Msg(ShortcutChange::Added(key, action)) => shortcuts.set_action_for_shortcut(key, action),
-                Event::Msg(ShortcutChange::Removed(key)) => shortcuts.remove_shortcut(&key),
-                Event::Closed => (),
-            }
-        }
-
-        let (notifier, wm_shortcuts) = KeyboardShorctutsConfig::<WmShortcutAction>::new("xfwm4");
-        handle
-            .insert_source(notifier, move |event, _, state| {
-                handle_shortcut_change(&mut state.core.shortcuts_state.wm_shortcuts, event);
-            })
-            .expect("failed to insert shortcuts config change source");
-
-        let (notifier, command_shortcuts) = KeyboardShorctutsConfig::<CommandShortcut>::new("commands");
-        handle
-            .insert_source(notifier, move |event, _, state| {
-                handle_shortcut_change(&mut state.core.shortcuts_state.command_shortcuts, event);
-            })
-            .expect("failed to insert shortcuts config change source");
-
-        Self {
-            wm_shortcuts,
-            command_shortcuts,
-            suppressed_keys: HashSet::new(),
-        }
-    }
-
-    pub fn wm_action_for(&self, key: &ShortcutKey) -> Option<WmShortcutAction> {
-        self.wm_shortcuts.find(key)
-    }
-
-    pub fn wm_shortcut_key_for(&self, action: WmShortcutAction) -> Option<ShortcutKey> {
-        self.wm_shortcuts.find_by_action(&action)
-    }
-
-    pub fn command_action_for(&self, key: &ShortcutKey) -> Option<CommandShortcut> {
-        self.command_shortcuts.find(key)
-    }
-
-    pub fn suppress_key(&mut self, keysym: Keysym) {
-        self.suppressed_keys.insert(keysym);
-    }
-
-    pub fn unsuppress_key(&mut self, keysym: Keysym) -> bool {
-        self.suppressed_keys.remove(&keysym)
-    }
-
-    pub fn clear_suppressed_keys(&mut self) {
-        self.suppressed_keys.clear();
-    }
-}
-
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
-pub struct ShortcutKey {
-    pub keysym: Keysym,
-    pub modifiers: gdk::ModifierType,
-}
-
-impl ShortcutKey {
-    pub const fn new(keysym: Keysym, modifiers: gdk::ModifierType) -> Self {
-        Self { keysym, modifiers }
-    }
-}
-
-impl From<ShortcutKey> for (Keysym, gdk::ModifierType) {
-    fn from(value: ShortcutKey) -> Self {
-        (value.keysym, value.modifiers)
-    }
-}
+use crate::core::{input::ShortcutKey, placement::FillMode, shell::TileMode, util::Direction};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SwitchWorkspace {
@@ -340,7 +234,8 @@ pub(in crate::core) fn parse_accelerator(accelerator: &str) -> Option<ShortcutKe
 
 #[cfg(test)]
 mod tests {
-    use super::{ShortcutKey, parse_accelerator};
+    use super::parse_accelerator;
+    use crate::core::input::ShortcutKey;
     use gtk::gdk::ModifierType;
     use xkbcommon::xkb::Keysym;
 

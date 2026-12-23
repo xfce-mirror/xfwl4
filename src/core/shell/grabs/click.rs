@@ -417,7 +417,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 Some((output_loc + map.layer_geometry(layer)?.loc).to_f64())
             })
             .or_else(|| {
-                let window = self.window_for_surface(&surface)?;
+                let window = self.core.window_for_surface(&surface)?;
                 let mut loc = self.core.workspace_manager.window_location(&window)?;
                 loc -= SpaceElement::geometry(&window).loc;
                 if let Some(decorations) = window.decorations() {

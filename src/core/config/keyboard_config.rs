@@ -125,7 +125,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         if let Some(keyboard) = self.core.seat.get_keyboard() {
             let enabled = self.core.keyboard_config.is_key_repeat_enabled();
             if !enabled {
-                self.core.input_state.stop_key_repeat();
+                self.core.input_state.keyboard.stop_key_repeat();
             }
 
             let (repeat_rate, repeat_delay) = if enabled {

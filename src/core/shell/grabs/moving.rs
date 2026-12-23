@@ -371,7 +371,7 @@ impl<BackendData: Backend> PointerGrab<Xfwl4State<BackendData>> for PointerMoveS
                 }
 
                 let location = handle.current_location();
-                let focus = data.surface_under(location);
+                let focus = data.core.surface_under(location);
                 handle.motion(
                     data,
                     focus,

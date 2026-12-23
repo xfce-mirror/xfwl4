@@ -209,7 +209,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
     pub(in crate::core) fn create_tabwin(&mut self, reverse: bool) {
         if self.core.cycling_state.cycling_phase() == CyclingPhase::None
-            && let Some(output) = self.output_under_pointer()
+            && let Some(output) = self.core.output_under_pointer()
         {
             let windows = self
                 .collect_cycle_list()

@@ -80,7 +80,6 @@ use smithay::{
         fractional_scale::FractionalScaleManagerState,
         idle_notify::IdleNotifierState,
         image_copy_capture::ImageCopyCaptureState,
-        keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState,
         output::OutputManagerState,
         presentation::PresentationState,
         selection::{
@@ -105,7 +104,6 @@ mod foreign_toplevel;
 mod fractional_scale;
 mod image_capture_source;
 mod image_copy_capture;
-mod input;
 mod output;
 mod seat;
 mod security_context;
@@ -154,7 +152,6 @@ pub struct ProtocolDelegates<BackendData: Backend + 'static> {
     _fractional_scale_manager_state: FractionalScaleManagerState,
     idle_inhibit_surfaces: HashSet<WlSurface>,
     image_copy_capture_state: ImageCopyCaptureState,
-    keyboard_shortcuts_inhibit_state: KeyboardShortcutsInhibitState,
     _output_manager_state: OutputManagerState,
     _presentation_state: PresentationState,
     primary_selection_state: PrimarySelectionState,
@@ -186,7 +183,6 @@ impl<BackendData: Backend + 'static> ProtocolDelegates<BackendData> {
         foreign_toplevel_state: ForeignToplevelState<BackendData>,
         fractional_scale_manager_state: FractionalScaleManagerState,
         image_copy_capture_state: ImageCopyCaptureState,
-        keyboard_shortcuts_inhibit_state: KeyboardShortcutsInhibitState,
         output_manager_state: OutputManagerState,
         presentation_state: PresentationState,
         primary_selection_state: PrimarySelectionState,
@@ -216,7 +212,6 @@ impl<BackendData: Backend + 'static> ProtocolDelegates<BackendData> {
             _fractional_scale_manager_state: fractional_scale_manager_state,
             idle_inhibit_surfaces: HashSet::new(),
             image_copy_capture_state,
-            keyboard_shortcuts_inhibit_state,
             _output_manager_state: output_manager_state,
             _presentation_state: presentation_state,
             primary_selection_state,

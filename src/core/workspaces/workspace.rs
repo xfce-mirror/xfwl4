@@ -115,7 +115,7 @@ impl Workspace {
         self.active_window.as_ref()
     }
 
-    pub(super) fn outputs(&self) -> impl Iterator<Item = &Output> {
+    pub(in crate::core) fn outputs(&self) -> impl Iterator<Item = &Output> {
         self.space.outputs()
     }
 

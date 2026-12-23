@@ -89,7 +89,7 @@ use smithay::{
         },
         wayland_server::{Resource, protocol::wl_surface::WlSurface},
     },
-    utils::{IsAlive, Logical, Monotonic, Physical, Point, Rectangle, Scale, Serial, Size, Time, user_data::UserDataMap},
+    utils::{IsAlive, Logical, Physical, Point, Rectangle, Scale, Serial, Size, user_data::UserDataMap},
     wayland::{
         compositor::{self, SurfaceData as WlSurfaceData},
         dmabuf::DmabufFeedback,
@@ -320,7 +320,7 @@ impl WindowElement {
     }
 
     #[cfg_attr(not(feature = "xwayland"), allow(unused))]
-    pub(in crate::core) fn last_user_interaction(&self) -> Option<Time<Monotonic>> {
+    pub(in crate::core) fn last_user_interaction(&self) -> Option<InputTime> {
         self.props().last_user_interaction
     }
 
@@ -1594,17 +1594,6 @@ where
 }
 
 impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
-    pub(in crate::core) fn window_for_pointer_focus_target(&self, target: &PointerFocusTarget) -> Option<WindowElement> {
-        match target {
-            PointerFocusTarget::WlSurface(surface) => self.core.workspace_manager.active_workspace().window_for_surface(surface),
-            #[cfg(feature = "xwayland")]
-            PointerFocusTarget::X11Surface(surface) => surface
-                .wl_surface()
-                .and_then(|surface| self.core.workspace_manager.active_workspace().window_for_surface(&surface)),
-            PointerFocusTarget::SSD(window) => Some(window.0.clone()),
-        }
-    }
-
     pub(in crate::core) fn perform_double_click_action(&mut self, window: &WindowElement) {
         let action = self.core.config.double_click_action();
         if action != DoubleClickAction::None {
