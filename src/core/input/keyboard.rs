@@ -18,12 +18,16 @@
 use std::{collections::HashMap, fmt, marker::PhantomData, str::FromStr};
 
 use calloop::{LoopHandle, channel};
+use gettextrs::gettext;
 use smithay::{
     backend::input::{Event, InputEvent, InputTime, KeyState, KeyboardKeyEvent},
     desktop::find_popup_root_surface,
-    input::keyboard::{
-        FilterResult, KeyboardGrab, KeyboardHandle, KeyboardSource, Keysym, KeysymHandle, Layout, ModifiersState, Xkb, keysyms as xkb,
-        repeat::KeyRepeat,
+    input::{
+        Seat,
+        keyboard::{
+            FilterResult, KeyboardGrab, KeyboardHandle, KeyboardSource, Keysym, KeysymHandle, Layout, ModifiersState, Xkb, keysyms as xkb,
+            repeat::KeyRepeat,
+        },
     },
     reexports::wayland_server::DisplayHandle,
     utils::{SERIAL_COUNTER, Serial},
@@ -35,7 +39,7 @@ use smithay::{
         virtual_keyboard::{VirtualKeyboardBackend, VirtualKeyboardDevice, VirtualKeyboardHandler, VirtualKeyboardSpecialEvent},
     },
 };
-use xkbcommon::xkb::Keycode;
+use xkbcommon::xkb::{Keycode, keysym_to_utf32};
 
 use crate::{
     backend::Backend,
@@ -43,7 +47,11 @@ use crate::{
         config::{CommandShortcut, KeyboardShorctutsConfig, ShortcutChange, WmShortcutAction},
         focus::KeyboardFocusTarget,
         state::{Xfwl4Core, Xfwl4State},
-        util::XkbStateModifierMaskExt,
+        util::{ClientExt, XkbStateModifierMaskExt},
+    },
+    protocols::xx_hotkey::{
+        XxActiveHotkey, XxHotkeyCommitRequest, XxHotkeyHandle, XxHotkeyHandler, XxHotkeyState, XxHotkeyTrigger,
+        proto::{xx_hotkey_manager_v1::Modifiers, xx_hotkey_v1::DenyReason},
     },
 };
 
@@ -74,6 +82,8 @@ pub(in crate::core) struct KeyboardState<BackendData: Backend + 'static> {
     key_repeat: KeyRepeat<Xfwl4State<BackendData>>,
     wm_shortcuts: KeyboardShorctutsConfig<WmShortcutAction>,
     command_shortcuts: KeyboardShorctutsConfig<CommandShortcut>,
+    client_shortcuts: HashMap<ShortcutKey, Vec<XxActiveHotkey>>,
+    xx_hotkey_state: XxHotkeyState,
     runtime: ShortcutRuntime,
     pressed_keys_by_source: HashMap<KeyboardSource, Vec<(Keycode, Keysym)>>,
     keyboard_shortcuts_inhibit_state: KeyboardShortcutsInhibitState,
@@ -104,6 +114,18 @@ impl ShortcutKey {
             _ignored: PhantomData::<()>,
         }
     }
+
+    /// Clients must include Alt, Ctrl, or Super unless the keysym has no Unicode mapping.
+    fn is_acceptable_trigger(&self) -> bool {
+        !is_reserved_quit_shortcut(self.modifiers, self.keysym)
+            && !is_reserved_vt_switch_shortcut(self.keysym)
+            && !self.keysym.is_keypad_key()
+            && !is_dead_keysym(self.keysym)
+            && (self
+                .modifiers
+                .intersects(ModifierMask::MOD1 | ModifierMask::CONTROL | ModifierMask::SUPER)
+                || keysym_to_utf32(self.keysym) == 0)
+    }
 }
 
 impl From<ShortcutKey> for (Keysym, ModifierMask) {
@@ -112,12 +134,13 @@ impl From<ShortcutKey> for (Keysym, ModifierMask) {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(in crate::core) enum Binding {
     Quit,
     VtSwitch(i32),
     Wm(WmShortcutAction),
     Command(CommandShortcut),
+    Client(XxActiveHotkey),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +182,7 @@ pub(in crate::core) struct KeyContext {
     pub keycode: Keycode,
     pub keysym: Keysym,
     pub configured_candidates: Vec<Keysym>,
+    pub level0_candidates: Vec<Keysym>,
     pub mask_before: ModifierMask,
     pub mask_after: ModifierMask,
     pub raw_modifier_mask_after: ModifierMask,
@@ -186,6 +210,11 @@ enum ReservedShortcut {
     SuppressedQuit,
 }
 
+enum AppliedShortcutChange<ActionType> {
+    Added(ShortcutKey, ActionType),
+    Removed(ShortcutKey),
+}
+
 impl ShortcutRuntime {
     fn cancel_tap(&mut self) {
         self.tap = None;
@@ -199,16 +228,19 @@ impl ShortcutRuntime {
         self.tap.take()
     }
 
-    fn disarm_where(&mut self, mut matches: impl FnMut(&Held) -> bool) {
-        for held in self.held.iter_mut() {
+    fn disarm_where(&mut self, mut matches: impl FnMut(&Held) -> bool) -> Option<ShortcutKey> {
+        self.held.iter_mut().find_map(|held| {
             if held.state == HeldState::Armed && matches(held) {
                 held.state = HeldState::Disarmed;
+                Some(held.key)
+            } else {
+                None
             }
-        }
+        })
     }
 
-    fn disarm_armed(&mut self) {
-        self.disarm_where(|_| true);
+    fn disarm_armed(&mut self) -> Option<ShortcutKey> {
+        self.disarm_where(|_| true)
     }
 
     fn push_held(&mut self, keycode: Keycode, key: ShortcutKey, state: HeldState) {
@@ -222,8 +254,8 @@ impl ShortcutRuntime {
             .map(|index| self.held.remove(index))
     }
 
-    fn disarm_armed_if_required_modifiers_lost(&mut self, mask_after: ModifierMask) {
-        self.disarm_where(|held| (mask_after & held.key.modifiers) != held.key.modifiers);
+    fn disarm_armed_if_required_modifiers_lost(&mut self, mask_after: ModifierMask) -> Option<ShortcutKey> {
+        self.disarm_where(|held| (mask_after & held.key.modifiers) != held.key.modifiers)
     }
 
     fn deaden_key(&mut self, key: &ShortcutKey) {
@@ -269,23 +301,29 @@ impl<BackendData: Backend + 'static> KeyboardState<BackendData> {
         let (notifier, wm_shortcuts) = KeyboardShorctutsConfig::<WmShortcutAction>::new("xfwm4");
         loop_handle
             .insert_source(notifier, move |event, _, state| {
-                let keyboard = &mut state.core.input_state.keyboard;
-                apply_shortcut_change(&mut keyboard.wm_shortcuts, &mut keyboard.runtime, event);
+                state.apply_configured_shortcut_change(
+                    event,
+                    |keyboard| &mut keyboard.wm_shortcuts,
+                    |action| is_wm_shortcut_activatable(*action),
+                );
             })
             .expect("failed to insert shortcuts config change source");
 
         let (notifier, command_shortcuts) = KeyboardShorctutsConfig::<CommandShortcut>::new("commands");
         loop_handle
             .insert_source(notifier, move |event, _, state| {
-                let keyboard = &mut state.core.input_state.keyboard;
-                apply_shortcut_change(&mut keyboard.command_shortcuts, &mut keyboard.runtime, event);
+                state.apply_configured_shortcut_change(event, |keyboard| &mut keyboard.command_shortcuts, |_| true);
             })
             .expect("failed to insert shortcuts config change source");
+
+        let xx_hotkey_state = XxHotkeyState::new::<Xfwl4State<BackendData>, _>(dh, |client| !client.has_security_context());
 
         Self {
             key_repeat: KeyRepeat::new(loop_handle),
             wm_shortcuts,
             command_shortcuts,
+            client_shortcuts: HashMap::new(),
+            xx_hotkey_state,
             runtime: ShortcutRuntime::default(),
             pressed_keys_by_source: HashMap::new(),
             keyboard_shortcuts_inhibit_state: KeyboardShortcutsInhibitState::new::<Xfwl4State<BackendData>>(dh),
@@ -325,22 +363,111 @@ impl<BackendData: Backend + 'static> KeyboardState<BackendData> {
         self.command_shortcuts.find(key)
     }
 
-    fn resolve(&self, context: &KeyContext) -> Option<(ShortcutKey, Binding)> {
-        resolve_configured_with(context, |key| self.wm_action_for(key), |key| self.command_action_for(key))
+    fn client_shortcut_for(&self, key: &ShortcutKey, seat: &Seat<Xfwl4State<BackendData>>) -> Option<&XxActiveHotkey> {
+        self.client_shortcuts.get(key).and_then(|hotkeys| {
+            hotkeys
+                .iter()
+                .find(|hotkey| hotkey.seat().is_some_and(|wl_seat| seat.owns(wl_seat)))
+                .or_else(|| hotkeys.iter().find(|hotkey| hotkey.seat().is_none()))
+        })
     }
 
-    fn resolve_key(&self, key: &ShortcutKey) -> Option<Binding> {
+    fn resolve(&self, context: &KeyContext, seat: &Seat<Xfwl4State<BackendData>>) -> Option<(ShortcutKey, Binding)> {
+        resolve_configured_with(context, |key| self.wm_action_for(key), |key| self.command_action_for(key)).or_else(|| {
+            context.level0_candidates.iter().find_map(|keysym| {
+                let key = ShortcutKey::new(*keysym, context.mask_before);
+                self.client_shortcut_for(&key, seat)
+                    .map(|hotkey| (key, Binding::Client(hotkey.clone())))
+            })
+        })
+    }
+
+    fn resolve_key(&self, key: &ShortcutKey, seat: &Seat<Xfwl4State<BackendData>>) -> Option<Binding> {
         self.wm_action_for(key)
             .filter(|action| is_wm_shortcut_activatable(*action))
             .map(Binding::Wm)
             .or_else(|| self.command_action_for(key).map(Binding::Command))
+            .or_else(|| self.client_shortcut_for(key, seat).cloned().map(Binding::Client))
     }
 
-    fn binding_is_bound(&self, binding: &Binding) -> bool {
+    fn binding_is_bound(&self, binding: &Binding, seat: &Seat<Xfwl4State<BackendData>>) -> bool {
         match binding {
             Binding::Quit | Binding::VtSwitch(_) => true,
             Binding::Wm(action) => self.wm_shortcuts.find_by_action(action).is_some(),
             Binding::Command(command) => self.command_shortcuts.find_by_action(command).is_some(),
+            Binding::Client(hotkey) => self.client_shortcuts.values().any(|hotkeys| {
+                hotkeys
+                    .iter()
+                    .any(|bound| bound == hotkey && bound.seat().is_none_or(|wl_seat| seat.owns(wl_seat)))
+            }),
+        }
+    }
+
+    fn activatable_configured_shortcut_keys(&self) -> Vec<ShortcutKey> {
+        self.wm_shortcuts
+            .keys()
+            .filter(|key| self.wm_action_for(key).is_some_and(is_wm_shortcut_activatable))
+            .chain(self.command_shortcuts.keys())
+            .collect()
+    }
+
+    fn exact_configured_shortcut_bound(&self, key: &ShortcutKey) -> bool {
+        self.wm_action_for(key).is_some_and(is_wm_shortcut_activatable) || self.command_action_for(key).is_some()
+    }
+
+    fn client_shortcut_bound(&self, key: &ShortcutKey, seat: Option<&Seat<Xfwl4State<BackendData>>>, handle: &XxHotkeyHandle) -> bool {
+        self.client_shortcuts.get(key).is_some_and(|hotkeys| {
+            hotkeys.iter().any(|hotkey| {
+                *hotkey != *handle
+                    && match (hotkey.seat(), seat) {
+                        (None, _) | (_, None) => true,
+                        (Some(wl_seat), Some(seat)) => seat.owns(wl_seat),
+                    }
+            })
+        })
+    }
+
+    fn remove_client_shortcuts_where(&mut self, mut matches: impl FnMut(&XxActiveHotkey) -> bool) -> Vec<ShortcutKey> {
+        let mut affected = Vec::new();
+        self.client_shortcuts.retain(|key, hotkeys| {
+            let before = hotkeys.len();
+            hotkeys.retain(|hotkey| !matches(hotkey));
+            if hotkeys.len() != before {
+                affected.push(*key);
+            }
+            !hotkeys.is_empty()
+        });
+        affected
+    }
+
+    fn set_client_shortcut(&mut self, key: ShortcutKey, hotkey: XxActiveHotkey, handle: &XxHotkeyHandle) {
+        let old_keys = self.remove_client_shortcuts_where(|hotkey| *hotkey == *handle);
+        for old_key in old_keys {
+            self.runtime.deaden_key(&old_key);
+        }
+        self.client_shortcuts.entry(key).or_default().push(hotkey);
+    }
+
+    fn revoke_matching_client_shortcuts(&mut self, key: &ShortcutKey) {
+        if let Some(hotkeys) = self.client_shortcuts.remove(key) {
+            self.runtime.deaden_key(key);
+            for hotkey in hotkeys {
+                hotkey.revoke(&gettext("Another function has bound this shortcut"));
+            }
+        }
+    }
+
+    pub(in crate::core) fn forget_global_shortcut(&mut self, handle: XxHotkeyHandle) {
+        let affected = self.remove_client_shortcuts_where(|hotkey| *hotkey == handle);
+        for key in affected {
+            self.runtime.deaden_key(&key);
+        }
+    }
+
+    #[expect(dead_code, reason = "the compositor has one permanent seat and no seat-destruction hook")]
+    pub(in crate::core) fn seat_destroyed(&mut self, seat: &Seat<Xfwl4State<BackendData>>) {
+        for handle in self.xx_hotkey_state.seat_destroyed(seat) {
+            self.forget_global_shortcut(handle);
         }
     }
 }
@@ -402,9 +529,10 @@ impl<BackendData: Backend + 'static> KeyboardState<BackendData> {
         mask_after: ModifierMask,
         pressed_keys: &[(Keycode, Keysym)],
         activation_allowed: bool,
-    ) -> Option<(Keycode, Binding)> {
-        self.runtime.disarm_armed();
-        if activation_allowed {
+        seat: &Seat<Xfwl4State<BackendData>>,
+    ) -> (Option<ShortcutKey>, Option<(Keycode, Binding)>) {
+        let disarmed = self.runtime.disarm_armed();
+        let selected = if activation_allowed {
             let selected = self
                 .runtime
                 .held
@@ -414,7 +542,7 @@ impl<BackendData: Backend + 'static> KeyboardState<BackendData> {
                 .find_map(|(index, held)| {
                     let key = held.key;
                     if activation_precondition_holds(&key, held.keycode, pressed_keys) {
-                        self.resolve_key(&key).map(|binding| (index, held.keycode, binding))
+                        self.resolve_key(&key, seat).map(|binding| (index, held.keycode, binding))
                     } else {
                         None
                     }
@@ -427,7 +555,8 @@ impl<BackendData: Backend + 'static> KeyboardState<BackendData> {
             })
         } else {
             None
-        }
+        };
+        (disarmed, selected)
     }
 
     pub(in crate::core) fn forget_held_key(&mut self, keycode: Keycode) {
@@ -454,10 +583,11 @@ impl<BackendData: Backend> VirtualKeyboardHandler for Xfwl4State<BackendData> {
                     self.activate_virtual_keyboard_keymap(&device);
 
                     let serial = SERIAL_COUNTER.next_serial();
+                    let time = event.time();
                     let resolution =
-                        self.on_keyboard_key_from_source(device.source(), event.key_code().into(), event.state(), event.time(), serial);
+                        self.on_keyboard_key_from_source(device.source(), event.key_code().into(), event.state(), time, serial);
                     if let Some(action) = resolution.action {
-                        self.process_common_key_action(action, serial);
+                        self.process_common_key_action(action, serial, time);
                     }
                 }
             }
@@ -481,13 +611,14 @@ impl<BackendData: Backend> VirtualKeyboardHandler for Xfwl4State<BackendData> {
 
                         if modifier_mask_before != modifier_mask_after {
                             let serial = SERIAL_COUNTER.next_serial();
+                            let time = self.core.now_input();
                             let activation_allowed = self.core.shortcut_activation_allowed(self.core.current_shortcut_scope());
                             let pressed_keys = self.core.input_state.keyboard.pressed_keys();
                             if let Some(action) =
                                 self.core
-                                    .handle_modifier_mask_change(modifier_mask_after, &pressed_keys, activation_allowed)
+                                    .handle_modifier_mask_change(modifier_mask_after, &pressed_keys, activation_allowed, serial, time)
                             {
-                                self.process_common_key_action(action, serial);
+                                self.process_common_key_action(action, serial, time);
                             }
                         }
                     }
@@ -604,8 +735,8 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 "keysym"
             );
             match mode {
-                KeyResolutionMode::Normal => data.core.resolve_key_action(state, &context, scope),
-                KeyResolutionMode::Teardown => data.core.resolve_key_action(state, &context, ShortcutScope::ReservedOnly),
+                KeyResolutionMode::Normal => data.core.resolve_key_action(state, &context, scope, serial, time),
+                KeyResolutionMode::Teardown => data.core.resolve_key_action_teardown(state, &context, serial, time),
             }
         });
 
@@ -672,7 +803,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         }
     }
 
-    pub(in crate::core) fn install_keyboard_grab<G>(&mut self, grab: G, serial: Serial) -> bool
+    pub(in crate::core) fn install_keyboard_grab<G>(&mut self, grab: G, serial: Serial, time: InputTime) -> bool
     where
         G: KeyboardGrab<Self> + 'static,
     {
@@ -680,13 +811,132 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             tracing::warn!("Refusing to install keyboard grab while session is locked");
             false
         } else if let Some(keyboard) = self.core.seat.get_keyboard() {
-            self.core.input_state.keyboard.runtime.disarm_armed();
+            if let Some(key) = self.core.input_state.keyboard.runtime.disarm_armed() {
+                self.core.release_client_binding_for_key(&key, serial, time);
+            }
             self.core.input_state.keyboard.runtime.cancel_tap();
             keyboard.set_grab(self, grab, serial);
             true
         } else {
             false
         }
+    }
+
+    fn apply_configured_shortcut_change<ActionType>(
+        &mut self,
+        event: channel::Event<ShortcutChange<ActionType>>,
+        shortcuts: impl for<'a> FnOnce(&'a mut KeyboardState<BackendData>) -> &'a mut KeyboardShorctutsConfig<ActionType>,
+        activatable: impl Fn(&ActionType) -> bool,
+    ) where
+        ActionType: FromStr + Clone + PartialEq + 'static,
+        <ActionType as FromStr>::Err: fmt::Display,
+    {
+        let change = apply_shortcut_change(shortcuts(&mut self.core.input_state.keyboard), event);
+        match change {
+            Some(AppliedShortcutChange::Added(key, action)) if activatable(&action) => {
+                self.core.input_state.keyboard.runtime.deaden_key(&key);
+                self.revoke_conflicting_client_shortcuts_for_configured(&key);
+            }
+            Some(AppliedShortcutChange::Added(_, _)) => (),
+            Some(AppliedShortcutChange::Removed(key)) => {
+                let keyboard = &mut self.core.input_state.keyboard;
+                if !keyboard.client_shortcuts.contains_key(&key) {
+                    keyboard.runtime.deaden_key(&key);
+                }
+            }
+            None => (),
+        }
+    }
+
+    fn revoke_conflicting_client_shortcuts_for_configured(&mut self, configured_key: &ShortcutKey) {
+        if self.core.input_state.keyboard.client_shortcuts.contains_key(configured_key) {
+            self.core.input_state.keyboard.revoke_matching_client_shortcuts(configured_key);
+        }
+
+        let other_keys = self
+            .core
+            .input_state
+            .keyboard
+            .client_shortcuts
+            .keys()
+            .filter(|client_key| *client_key != configured_key)
+            .copied()
+            .collect::<Vec<_>>();
+        if !other_keys.is_empty()
+            && let Some(keyboard) = self.core.seat.get_keyboard()
+        {
+            let scanned = keyboard.with_xkb_state(self, |ctx| {
+                let xkb = ctx.xkb().lock().unwrap();
+                other_keys
+                    .iter()
+                    .filter(|client_key| configured_client_keys_conflict(&xkb, configured_key, client_key))
+                    .copied()
+                    .collect::<Vec<_>>()
+            });
+            for key in scanned {
+                self.core.input_state.keyboard.revoke_matching_client_shortcuts(&key);
+            }
+        }
+    }
+
+    fn client_key_conflicts_with_configured_keymap(&mut self, client_key: &ShortcutKey) -> bool {
+        let configured_keys = self.core.input_state.keyboard.activatable_configured_shortcut_keys();
+        if configured_keys.is_empty() {
+            false
+        } else if let Some(keyboard) = self.core.seat.get_keyboard() {
+            keyboard.with_xkb_state(self, |ctx| {
+                let xkb = ctx.xkb().lock().unwrap();
+                configured_keys
+                    .iter()
+                    .any(|configured_key| configured_client_keys_conflict(&xkb, configured_key, client_key))
+            })
+        } else {
+            false
+        }
+    }
+}
+
+impl<BackendData: Backend + 'static> XxHotkeyHandler for Xfwl4State<BackendData> {
+    fn xx_hotkey_state(&mut self) -> &mut XxHotkeyState {
+        &mut self.core.input_state.keyboard.xx_hotkey_state
+    }
+
+    fn hotkey_commit(&mut self, hotkey: XxHotkeyHandle, request: XxHotkeyCommitRequest) {
+        if let XxHotkeyTrigger::Key { modifiers, keysym } = request.trigger() {
+            let key = ShortcutKey::new(keysym, modifiers_to_mask(modifiers));
+            let seat = request.seat().map(Seat::<Xfwl4State<BackendData>>::from_resource);
+            if !key.is_acceptable_trigger() {
+                request.deny(
+                    DenyReason::NotPermitted,
+                    &gettext("The provided shortcut trigger is not an acceptable combination"),
+                );
+            } else if matches!(seat, Some(None)) {
+                request.deny(
+                    DenyReason::NotPermitted,
+                    &gettext("The seat associated with this shortcut was removed"),
+                );
+            } else if self.core.input_state.keyboard.exact_configured_shortcut_bound(&key)
+                || self
+                    .core
+                    .input_state
+                    .keyboard
+                    .client_shortcut_bound(&key, seat.as_ref().and_then(Option::as_ref), &hotkey)
+                || self.client_key_conflicts_with_configured_keymap(&key)
+            {
+                request.deny(
+                    DenyReason::AlreadyBound,
+                    &gettext("The provided shortcut trigger is already bound to another action"),
+                );
+            } else if let Some(active_hotkey) = request.accept() {
+                self.core.input_state.keyboard.set_client_shortcut(key, active_hotkey, &hotkey);
+            }
+        } else {
+            request.deny(DenyReason::NotPermitted, &gettext("Button hotkeys are not supported"));
+        }
+    }
+
+    fn hotkey_destroyed(&mut self, handle: XxHotkeyHandle) {
+        self.core.input_state.keyboard.forget_global_shortcut(handle);
     }
 }
 
@@ -721,7 +971,30 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         }
     }
 
-    fn action_for_binding(&mut self, binding: Binding, keycode: Keycode, tap: bool) -> Binding {
+    fn release_client_binding_for_key(&self, key: &ShortcutKey, serial: Serial, time: InputTime) {
+        if let Some(Binding::Client(hotkey)) = self.input_state.keyboard.resolve_key(key, &self.seat) {
+            hotkey.released(serial, time);
+        }
+    }
+
+    fn revoke_conflicting_client_shortcuts_for_pressed(&mut self, context: &KeyContext) {
+        let conflicting = self
+            .input_state
+            .keyboard
+            .client_shortcuts
+            .keys()
+            .filter(|client_key| {
+                shortcut_modifier_mask(client_key.modifiers) == context.mask_before
+                    && context.level0_candidates.contains(&client_key.keysym)
+            })
+            .copied()
+            .collect::<Vec<_>>();
+        for key in conflicting {
+            self.input_state.keyboard.revoke_matching_client_shortcuts(&key);
+        }
+    }
+
+    fn action_for_binding(&mut self, binding: Binding, keycode: Keycode, tap: bool, serial: Serial, time: InputTime) -> Option<Binding> {
         if !tap
             && matches!(
                 &binding,
@@ -729,24 +1002,62 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
             )
         {
             self.cycling_state.set_pending_cycle_key(keycode);
+            Some(binding)
+        } else if tap && let Binding::Client(hotkey) = &binding {
+            hotkey.triggered(serial, time);
+            hotkey.released(serial, time);
+            None
+        } else {
+            Some(binding)
         }
-        binding
     }
 
-    pub(in crate::core) fn resolve_key_action(&mut self, state: KeyState, context: &KeyContext, scope: ShortcutScope) -> KeyResolution {
+    pub(in crate::core) fn resolve_key_action(
+        &mut self,
+        state: KeyState,
+        context: &KeyContext,
+        scope: ShortcutScope,
+        serial: Serial,
+        time: InputTime,
+    ) -> KeyResolution {
         let activation_allowed = self.shortcut_activation_allowed(scope);
         if state == KeyState::Pressed || !activation_allowed {
             self.input_state.keyboard.runtime.cancel_tap();
-            self.input_state.keyboard.runtime.disarm_armed();
+            if let Some(key) = self.input_state.keyboard.runtime.disarm_armed() {
+                self.release_client_binding_for_key(&key, serial, time);
+            }
         }
 
         match state {
-            KeyState::Pressed => self.resolve_key_press(context, activation_allowed),
-            KeyState::Released => self.resolve_key_release(context, activation_allowed),
+            KeyState::Pressed => self.resolve_key_press(context, activation_allowed, serial, time),
+            KeyState::Released => self.resolve_key_release(context, activation_allowed, serial, time),
         }
     }
 
-    fn resolve_key_press(&mut self, context: &KeyContext, activation_allowed: bool) -> KeyResolution {
+    pub(in crate::core) fn resolve_key_action_teardown(
+        &mut self,
+        state: KeyState,
+        context: &KeyContext,
+        serial: Serial,
+        time: InputTime,
+    ) -> KeyResolution {
+        match state {
+            KeyState::Released => {
+                self.input_state.keyboard.runtime.cancel_tap();
+                if let Some(held) = self.input_state.keyboard.runtime.take_held(context.keycode) {
+                    if held.state == HeldState::Armed {
+                        self.release_client_binding_for_key(&held.key, serial, time);
+                    }
+                    KeyResolution::none()
+                } else {
+                    KeyResolution::forwarded()
+                }
+            }
+            KeyState::Pressed => KeyResolution::forwarded(),
+        }
+    }
+
+    fn resolve_key_press(&mut self, context: &KeyContext, activation_allowed: bool, serial: Serial, time: InputTime) -> KeyResolution {
         if let Some(reserved) = self.reserved_shortcut(context) {
             match reserved {
                 ReservedShortcut::SuppressedQuit => KeyResolution::forwarded(),
@@ -759,16 +1070,19 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
             let matched = self
                 .input_state
                 .keyboard
-                .resolve(context)
+                .resolve(context, &self.seat)
                 .filter(|(key, _)| activation_precondition_holds(key, context.keycode, &context.pressed_keys));
             let action = if let Some((key, binding)) = matched {
+                if matches!(binding, Binding::Wm(_) | Binding::Command(_)) {
+                    self.revoke_conflicting_client_shortcuts_for_pressed(context);
+                }
                 if context.modifier_contributing {
                     self.input_state.keyboard.runtime.set_tap(context.keycode, key, binding);
                     None
                 } else {
-                    let action = self.action_for_binding(binding, context.keycode, false);
+                    let action = self.action_for_binding(binding, context.keycode, false, serial, time);
                     self.input_state.keyboard.runtime.push_held(context.keycode, key, HeldState::Armed);
-                    Some(action)
+                    action
                 }
             } else {
                 None
@@ -777,7 +1091,8 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
             if let Some(action) = action {
                 KeyResolution::with_action(false, action)
             } else if context.mask_before != context.mask_after
-                && let Some(binding) = self.handle_modifier_mask_change(context.mask_after, &context.pressed_keys, activation_allowed)
+                && let Some(binding) =
+                    self.handle_modifier_mask_change(context.mask_after, &context.pressed_keys, activation_allowed, serial, time)
             {
                 KeyResolution::with_action(true, binding)
             } else {
@@ -788,34 +1103,44 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         }
     }
 
-    fn resolve_key_release(&mut self, context: &KeyContext, activation_allowed: bool) -> KeyResolution {
+    fn resolve_key_release(&mut self, context: &KeyContext, activation_allowed: bool, serial: Serial, time: InputTime) -> KeyResolution {
         let candidate = self.input_state.keyboard.runtime.take_tap();
-        let action = if activation_allowed
-            && let Some(candidate) = candidate
-            && candidate.keycode == context.keycode
-            && self.input_state.keyboard.binding_is_bound(&candidate.binding)
-        {
-            Some(self.action_for_binding(candidate.binding, context.keycode, true))
+        let tap_fired = activation_allowed
+            && candidate.as_ref().is_some_and(|candidate| {
+                candidate.keycode == context.keycode && self.input_state.keyboard.binding_is_bound(&candidate.binding, &self.seat)
+            });
+        let tap_action = if tap_fired {
+            candidate.and_then(|candidate| self.action_for_binding(candidate.binding, context.keycode, true, serial, time))
         } else {
             None
         };
 
-        let consumed = self.input_state.keyboard.runtime.take_held(context.keycode).is_some();
-        if consumed {
+        let held = self.input_state.keyboard.runtime.take_held(context.keycode);
+        if let Some(held) = &held
+            && held.state == HeldState::Armed
+        {
+            self.release_client_binding_for_key(&held.key, serial, time);
+        }
+
+        if held.is_some() {
             KeyResolution::none()
         } else {
-            self.input_state
+            if let Some(key) = self
+                .input_state
                 .keyboard
                 .runtime
-                .disarm_armed_if_required_modifiers_lost(context.mask_after);
+                .disarm_armed_if_required_modifiers_lost(context.mask_after)
+            {
+                self.release_client_binding_for_key(&key, serial, time);
+            }
 
-            let action = action.or_else(|| {
-                if context.mask_before != context.mask_after && activation_allowed {
-                    self.handle_modifier_mask_change(context.mask_after, &context.pressed_keys, activation_allowed)
-                } else {
-                    None
-                }
-            });
+            let action = if tap_fired {
+                tap_action
+            } else if context.mask_before != context.mask_after && activation_allowed {
+                self.handle_modifier_mask_change(context.mask_after, &context.pressed_keys, activation_allowed, serial, time)
+            } else {
+                None
+            };
 
             match action {
                 Some(action) => KeyResolution::with_action(true, action),
@@ -829,12 +1154,17 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         mask_after: ModifierMask,
         pressed_keys: &[(Keycode, Keysym)],
         activation_allowed: bool,
+        serial: Serial,
+        time: InputTime,
     ) -> Option<Binding> {
-        if let Some((keycode, binding)) = self.input_state.keyboard.rearm(mask_after, pressed_keys, activation_allowed) {
-            Some(self.action_for_binding(binding, keycode, false))
-        } else {
-            None
+        let (disarmed, selected) = self
+            .input_state
+            .keyboard
+            .rearm(mask_after, pressed_keys, activation_allowed, &self.seat);
+        if let Some(key) = disarmed {
+            self.release_client_binding_for_key(&key, serial, time);
         }
+        selected.and_then(|(keycode, binding)| self.action_for_binding(binding, keycode, false, serial, time))
     }
 
     // An inhibitor only applies while its surface has the seat's keyboard focus, so a popup of an
@@ -942,6 +1272,7 @@ pub(in crate::core) fn key_context_from_handle(
         keycode,
         keysym,
         configured_candidates,
+        level0_candidates,
         mask_before: shortcut_modifier_mask(state_before.raw_modifier_mask),
         mask_after: shortcut_modifier_mask(modifier_mask_after),
         raw_modifier_mask_after: modifier_mask_after,
@@ -1023,22 +1354,99 @@ fn is_reserved_vt_switch_shortcut(keysym: Keysym) -> bool {
 
 fn apply_shortcut_change<ActionType>(
     shortcuts: &mut KeyboardShorctutsConfig<ActionType>,
-    runtime: &mut ShortcutRuntime,
     event: channel::Event<ShortcutChange<ActionType>>,
-) where
+) -> Option<AppliedShortcutChange<ActionType>>
+where
     ActionType: FromStr + Clone + PartialEq + 'static,
     <ActionType as FromStr>::Err: fmt::Display,
 {
     match event {
         channel::Event::Msg(ShortcutChange::Added(key, action)) => {
-            shortcuts.set_action_for_shortcut(key, action);
-            runtime.deaden_key(&key);
+            shortcuts.set_action_for_shortcut(key, action.clone());
+            Some(AppliedShortcutChange::Added(key, action))
         }
         channel::Event::Msg(ShortcutChange::Removed(key)) => {
             shortcuts.remove_shortcut(&key);
-            runtime.deaden_key(&key);
+            Some(AppliedShortcutChange::Removed(key))
         }
-        channel::Event::Closed => (),
+        channel::Event::Closed => None,
+    }
+}
+
+fn is_dead_keysym(keysym: Keysym) -> bool {
+    (Keysym::dead_grave..=Keysym::dead_currency).contains(&keysym)
+        || (Keysym::dead_a..=Keysym::dead_hamza).contains(&keysym)
+        || (Keysym::dead_lowline..=Keysym::dead_longsolidusoverlay).contains(&keysym)
+}
+
+fn modifiers_to_mask(modifiers: Modifiers) -> ModifierMask {
+    [
+        (Modifiers::Shift, ModifierMask::SHIFT),
+        (Modifiers::Ctrl, ModifierMask::CONTROL),
+        (Modifiers::Alt, ModifierMask::MOD1),
+        (Modifiers::Super, ModifierMask::SUPER),
+    ]
+    .iter()
+    .fold(ModifierMask::empty(), |mask, (modifier, bit)| {
+        if modifiers.contains(*modifier) { mask | *bit } else { mask }
+    })
+}
+
+fn keymap_configured_candidate_keysyms(xkb: &Xkb, keycode: Keycode, active_layout: Layout, modifiers: ModifierMask) -> Vec<Keysym> {
+    let level0_keysyms = keymap_level0_candidate_keysyms(xkb, keycode, active_layout);
+    let keymap = unsafe { xkb.keymap() };
+    let shift_level = if shortcut_modifier_mask(modifiers).contains(ModifierMask::SHIFT) {
+        1
+    } else {
+        0
+    };
+    let level = if keymap.num_levels_for_key(keycode, active_layout.0) > shift_level {
+        shift_level
+    } else {
+        0
+    };
+    let modified_keysym = keymap
+        .key_get_syms_by_level(keycode, active_layout.0, level)
+        .first()
+        .copied()
+        .unwrap_or(Keysym::NoSymbol);
+    let raw_keysym = xkb.raw_syms_for_key_in_layout(keycode, active_layout).first().copied();
+    configured_candidate_keysyms_from_parts(modified_keysym, raw_keysym, &level0_keysyms)
+}
+
+fn triggers_conflict_in_keycode_candidates(
+    configured_key: &ShortcutKey,
+    client_key: &ShortcutKey,
+    candidates: impl IntoIterator<Item = (Vec<Keysym>, Vec<Keysym>)>,
+) -> bool {
+    if shortcut_modifier_mask(configured_key.modifiers) != shortcut_modifier_mask(client_key.modifiers) {
+        false
+    } else {
+        candidates.into_iter().any(|(configured_keysyms, client_keysyms)| {
+            configured_keysyms.contains(&configured_key.keysym) && client_keysyms.contains(&client_key.keysym)
+        })
+    }
+}
+
+fn configured_client_keys_conflict(xkb: &Xkb, configured_key: &ShortcutKey, client_key: &ShortcutKey) -> bool {
+    if configured_key == client_key {
+        true
+    } else if shortcut_modifier_mask(configured_key.modifiers) != shortcut_modifier_mask(client_key.modifiers) {
+        false
+    } else {
+        let keymap = unsafe { xkb.keymap() };
+        let active_layout = xkb.active_layout();
+        triggers_conflict_in_keycode_candidates(
+            configured_key,
+            client_key,
+            (keymap.min_keycode().raw()..=keymap.max_keycode().raw()).map(|raw_keycode| {
+                let keycode = Keycode::new(raw_keycode);
+                (
+                    keymap_configured_candidate_keysyms(xkb, keycode, active_layout, configured_key.modifiers),
+                    keymap_level0_candidate_keysyms(xkb, keycode, active_layout),
+                )
+            }),
+        )
     }
 }
 
@@ -1047,6 +1455,7 @@ mod tests {
     use super::{
         Binding, CommandShortcut, HeldState, KeyContext, ModifierMask, ShortcutKey, ShortcutRuntime, WmShortcutAction,
         activation_precondition_holds, configured_candidate_keysyms_from_parts, resolve_configured_with,
+        triggers_conflict_in_keycode_candidates,
     };
     use smithay::input::keyboard::{Layout, ModifiersState};
     use xkbcommon::xkb::{Keycode, Keysym};
@@ -1068,6 +1477,7 @@ mod tests {
             keycode: Keycode::new(38),
             keysym: Keysym::d,
             configured_candidates: vec![Keysym::d, Keysym::Cyrillic_ve],
+            level0_candidates: vec![Keysym::d, Keysym::Cyrillic_ve],
             mask_before: map,
             mask_after: map,
             raw_modifier_mask_after: map,
@@ -1151,10 +1561,50 @@ mod tests {
         let mut runtime = ShortcutRuntime::default();
         let key = ShortcutKey::new(Keysym::a, ModifierMask::CONTROL | ModifierMask::SHIFT);
         runtime.push_held(Keycode::new(38), key, HeldState::Armed);
-        runtime.disarm_armed_if_required_modifiers_lost(ModifierMask::CONTROL | ModifierMask::SHIFT);
+        assert!(
+            runtime
+                .disarm_armed_if_required_modifiers_lost(ModifierMask::CONTROL | ModifierMask::SHIFT)
+                .is_none()
+        );
         assert!(matches!(runtime.held[0].state, HeldState::Armed));
-        runtime.disarm_armed_if_required_modifiers_lost(ModifierMask::SHIFT);
+        assert!(runtime.disarm_armed_if_required_modifiers_lost(ModifierMask::SHIFT).is_some());
         assert!(matches!(runtime.held[0].state, HeldState::Disarmed));
+    }
+
+    #[test]
+    fn modifier_keysym_triggers_are_acceptable() {
+        assert!(ShortcutKey::new(Keysym::Super_L, ModifierMask::empty()).is_acceptable_trigger());
+        assert!(ShortcutKey::new(Keysym::Shift_L, ModifierMask::CONTROL).is_acceptable_trigger());
+        assert!(!ShortcutKey::new(Keysym::BackSpace, ModifierMask::CONTROL | ModifierMask::MOD1).is_acceptable_trigger());
+    }
+
+    #[test]
+    fn candidate_matching_and_conflicts() {
+        let keysyms = configured_candidate_keysyms_from_parts(
+            Keysym::numbersign,
+            Some(Keysym::_5),
+            &[Keysym::NoSymbol, Keysym::_5, Keysym::d, Keysym::_5],
+        );
+        assert_eq!(keysyms, vec![Keysym::numbersign, Keysym::_5, Keysym::d]);
+
+        let modifiers = ModifierMask::MOD1 | ModifierMask::SHIFT;
+        let configured = ShortcutKey::new(Keysym::numbersign, modifiers);
+        let client = ShortcutKey::new(Keysym::_5, modifiers);
+        assert!(triggers_conflict_in_keycode_candidates(
+            &configured,
+            &client,
+            vec![(vec![Keysym::numbersign, Keysym::_5], vec![Keysym::_5])]
+        ));
+        assert!(!triggers_conflict_in_keycode_candidates(
+            &configured,
+            &client,
+            vec![(vec![Keysym::d], vec![Keysym::d])]
+        ));
+        assert!(!triggers_conflict_in_keycode_candidates(
+            &configured,
+            &ShortcutKey::new(Keysym::_5, ModifierMask::MOD1),
+            vec![(vec![Keysym::numbersign, Keysym::_5], vec![Keysym::_5])]
+        ));
     }
 
     #[test]

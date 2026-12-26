@@ -41,7 +41,7 @@
 
 use std::process::Command;
 
-use smithay::utils::Serial;
+use smithay::{backend::input::InputTime, utils::Serial};
 use tracing::{error, info};
 
 use crate::{
@@ -58,7 +58,7 @@ use crate::{
 };
 
 impl<BackendData: Backend> Xfwl4State<BackendData> {
-    pub(in crate::core) fn process_common_key_action(&mut self, action: Binding, serial: Serial) {
+    pub(in crate::core) fn process_common_key_action(&mut self, action: Binding, serial: Serial, time: InputTime) {
         let focused_window = || {
             self.core.current_keyboard_focus().and_then(|focus| match focus {
                 KeyboardFocusTarget::Window(w) => self.core.workspace_manager.active_workspace().find_window(|elem| elem.0 == w),
@@ -74,6 +74,10 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
 
             Binding::VtSwitch(num) => {
                 self.backend.switch_vt(num);
+            }
+
+            Binding::Client(hotkey) => {
+                hotkey.triggered(serial, time);
             }
 
             Binding::Command(CommandShortcut { argv0, args }) => {

@@ -85,7 +85,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 let serial = SERIAL_COUNTER.next_serial();
                 let resolution = self.on_keyboard_key(keycode, state, time, serial);
                 if let Some(action) = resolution.action {
-                    self.process_common_key_action(action, serial);
+                    self.process_common_key_action(action, serial, time);
                 }
             }
             TranslatedInput::Pointer(PointerInputEvent::MotionRelative {

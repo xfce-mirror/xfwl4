@@ -419,7 +419,7 @@ impl<BackendData: Backend> XdgShellHandler for Xfwl4State<BackendData> {
                     // popup.  PopupKeyboardGrab will move focus if/when the user presses a key
                     // while the popup has the grab, which will be after GTK makes its decision on
                     // what to do with the menu entries.
-                    if !self.install_keyboard_grab(PopupKeyboardGrab::new(&grab), serial) {
+                    if !self.install_keyboard_grab(PopupKeyboardGrab::new(&grab), serial, self.core.now_input()) {
                         grab.ungrab(PopupUngrabStrategy::All);
                         return;
                     }

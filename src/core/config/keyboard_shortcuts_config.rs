@@ -115,4 +115,8 @@ where
             .iter()
             .find_map(|(key, an_action)| (action == an_action).then_some(*key))
     }
+
+    pub(in crate::core) fn keys(&self) -> impl Iterator<Item = ShortcutKey> + '_ {
+        self.shortcuts.keys().copied()
+    }
 }

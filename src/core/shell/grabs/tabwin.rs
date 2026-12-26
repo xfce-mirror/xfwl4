@@ -488,7 +488,7 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
                         let modifiers_after = context.modifiers_after;
                         tracing::trace!(?modifiers_before, ?modifiers_after, "Replaying buffered tabwin keystroke");
                         let scope = data.core.current_shortcut_scope();
-                        let resolution = data.core.resolve_key_action(state, &context, scope);
+                        let resolution = data.core.resolve_key_action(state, &context, scope, serial, time);
                         if resolution.forward {
                             if let Some(keyboard) = data.core.seat.get_keyboard() {
                                 keyboard.input_forward(data, context.keycode, state, serial, time, mods_changed);
@@ -504,7 +504,7 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
                                 .drive_key_repeat(&keyboard, context.keycode, KeyState::Released, time);
                         }
                         if let Some(action) = resolution.action {
-                            data.process_common_key_action(action, serial);
+                            data.process_common_key_action(action, serial, time);
                         }
                     }
                     data.resend_keyboard_modifiers();
@@ -534,10 +534,11 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 },
             };
 
-            if self.install_keyboard_grab(grab, SERIAL_COUNTER.next_serial()) {
+            let serial = SERIAL_COUNTER.next_serial();
+            let time = self.core.now_input();
+            if self.install_keyboard_grab(grab, serial, time) {
                 if let Some(keycode) = self.core.cycling_state.take_pending_cycle_key() {
                     self.core.input_state.keyboard.forget_held_key(keycode);
-                    let time = self.core.now_input();
                     self.core
                         .input_state
                         .keyboard

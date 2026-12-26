@@ -29,6 +29,7 @@ pub mod xfce_accessibility;
 pub mod xfce_input_device_list;
 pub mod xfce_output;
 pub mod xfwl4_compositor_ui;
+pub mod xx_hotkey;
 
 #[derive(Debug)]
 pub struct GlobalData;

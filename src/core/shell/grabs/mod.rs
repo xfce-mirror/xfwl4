@@ -151,7 +151,7 @@ fn install_companion_keyboard_resize_grab<BackendData: Backend + 'static>(
             focus: state.core.current_keyboard_focus(),
         });
         let grab = KeyboardResizeSurfaceGrab { start_data, state: shared };
-        state.install_keyboard_grab(grab, serial);
+        state.install_keyboard_grab(grab, serial, state.core.now_input());
     }
 }
 
@@ -199,7 +199,7 @@ fn install_companion_keyboard_move_grab<BackendData: Backend + 'static>(
             focus: state.core.current_keyboard_focus(),
         });
         let grab = KeyboardMoveSurfaceGrab { start_data, state: shared };
-        state.install_keyboard_grab(grab, serial);
+        state.install_keyboard_grab(grab, serial, state.core.now_input());
     }
 }
 
@@ -422,7 +422,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                                 start_data,
                                 state: shared.clone(),
                             };
-                            if self.install_keyboard_grab(grab, serial) {
+                            if self.install_keyboard_grab(grab, serial, self.core.now_input()) {
                                 self.core.grab_state.active_move_grab = Some(shared.clone().into());
                                 install_companion_pointer_move_grab(self, shared.clone(), serial);
                                 install_companion_touch_move_grab(self, &seat, shared.clone(), serial);
@@ -638,7 +638,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                                 start_data,
                                 state: shared.clone(),
                             };
-                            if self.install_keyboard_grab(grab, serial) {
+                            if self.install_keyboard_grab(grab, serial, self.core.now_input()) {
                                 install_companion_pointer_resize_grab(self, shared.clone(), serial);
                                 install_companion_touch_resize_grab(self, &seat, shared.clone(), serial);
 
