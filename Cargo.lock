@@ -2563,6 +2563,7 @@ dependencies = [
  "smithay-client-toolkit",
  "wayland-scanner",
  "x11rb",
+ "xkbcommon 0.9.0",
 ]
 
 [[package]]
