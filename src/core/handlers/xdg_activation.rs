@@ -67,6 +67,7 @@ const MAX_TOKEN_LIFETIME: Duration = Duration::from_secs(5);
 
 enum ActivationTokenExtraData {
     Compositor,
+    GlobalShortcut,
     Client {
         serial_is_from_current_focus: Option<bool>,
         surface_is_focused: Option<bool>,
@@ -85,38 +86,46 @@ impl<BackendData: Backend> XdgActivationHandler for Xfwl4State<BackendData> {
     }
 
     fn token_created(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
-        let (surface_is_focused, serial_is_from_current_focus) = data
+        let extra_data = if data
             .serial
-            .and_then(|(serial, seat)| {
-                Seat::<Self>::from_resource(&seat)
-                    .and_then(|seat| seat.get_keyboard())
-                    .map(|keyboard| {
-                        let surface_is_focused = data
-                            .surface
-                            .as_ref()
-                            .and_then(|surface| {
-                                self.core.current_keyboard_focus().map(|focus| match focus {
-                                    KeyboardFocusTarget::Window(window) => {
-                                        window.wl_surface().map(|focus| focus.as_ref() == surface).unwrap_or(false)
-                                    }
-                                    KeyboardFocusTarget::Popup(popup) => popup.wl_surface() == surface,
-                                    KeyboardFocusTarget::LayerSurface(layer_surf) => layer_surf.wl_surface() == surface,
-                                    KeyboardFocusTarget::LockSurface(_) => false,
+            .as_ref()
+            .is_some_and(|(serial, _)| self.core.input_state.keyboard.last_hotkey_trigger_serial == Some(*serial))
+        {
+            ActivationTokenExtraData::GlobalShortcut
+        } else {
+            let (surface_is_focused, serial_is_from_current_focus) = data
+                .serial
+                .and_then(|(serial, seat)| {
+                    Seat::<Self>::from_resource(&seat)
+                        .and_then(|seat| seat.get_keyboard())
+                        .map(|keyboard| {
+                            let surface_is_focused = data
+                                .surface
+                                .as_ref()
+                                .and_then(|surface| {
+                                    self.core.current_keyboard_focus().map(|focus| match focus {
+                                        KeyboardFocusTarget::Window(window) => {
+                                            window.wl_surface().map(|focus| focus.as_ref() == surface).unwrap_or(false)
+                                        }
+                                        KeyboardFocusTarget::Popup(popup) => popup.wl_surface() == surface,
+                                        KeyboardFocusTarget::LayerSurface(layer_surf) => layer_surf.wl_surface() == surface,
+                                        KeyboardFocusTarget::LockSurface(_) => false,
+                                    })
                                 })
-                            })
-                            .unwrap_or(false);
+                                .unwrap_or(false);
 
-                        let serial_is_from_current_focus =
-                            keyboard.last_enter().is_some_and(|last_enter| serial.is_no_older_than(&last_enter));
+                            let serial_is_from_current_focus =
+                                keyboard.last_enter().is_some_and(|last_enter| serial.is_no_older_than(&last_enter));
 
-                        (surface_is_focused, serial_is_from_current_focus)
-                    })
-            })
-            .unzip();
+                            (surface_is_focused, serial_is_from_current_focus)
+                        })
+                })
+                .unzip();
 
-        let extra_data = ActivationTokenExtraData::Client {
-            serial_is_from_current_focus,
-            surface_is_focused,
+            ActivationTokenExtraData::Client {
+                serial_is_from_current_focus,
+                surface_is_focused,
+            }
         };
         data.user_data.insert_if_missing(|| extra_data);
 
@@ -206,7 +215,7 @@ fn has_valid_activation<BackendData: Backend + 'static>(
         // This may be too strict, but we can see...
         let unexpired = token_data.timestamp.elapsed() < MAX_TOKEN_LIFETIME;
         let valid = match token_data.user_data.get::<ActivationTokenExtraData>() {
-            Some(ActivationTokenExtraData::Compositor) => true,
+            Some(ActivationTokenExtraData::Compositor | ActivationTokenExtraData::GlobalShortcut) => true,
             Some(ActivationTokenExtraData::Client {
                 serial_is_from_current_focus,
                 surface_is_focused,

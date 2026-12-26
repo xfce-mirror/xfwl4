@@ -77,6 +77,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
             }
 
             Binding::Client(hotkey) => {
+                self.core.input_state.keyboard.record_hotkey_trigger(serial);
                 hotkey.triggered(serial, time);
             }
 

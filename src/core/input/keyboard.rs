@@ -84,6 +84,7 @@ pub(in crate::core) struct KeyboardState<BackendData: Backend + 'static> {
     command_shortcuts: KeyboardShorctutsConfig<CommandShortcut>,
     client_shortcuts: HashMap<ShortcutKey, Vec<XxActiveHotkey>>,
     xx_hotkey_state: XxHotkeyState,
+    pub(in crate::core) last_hotkey_trigger_serial: Option<Serial>,
     runtime: ShortcutRuntime,
     pressed_keys_by_source: HashMap<KeyboardSource, Vec<(Keycode, Keysym)>>,
     keyboard_shortcuts_inhibit_state: KeyboardShortcutsInhibitState,
@@ -324,6 +325,7 @@ impl<BackendData: Backend + 'static> KeyboardState<BackendData> {
             command_shortcuts,
             client_shortcuts: HashMap::new(),
             xx_hotkey_state,
+            last_hotkey_trigger_serial: None,
             runtime: ShortcutRuntime::default(),
             pressed_keys_by_source: HashMap::new(),
             keyboard_shortcuts_inhibit_state: KeyboardShortcutsInhibitState::new::<Xfwl4State<BackendData>>(dh),
@@ -349,6 +351,10 @@ impl<BackendData: Backend + 'static> KeyboardState<BackendData> {
 
     pub(in crate::core) fn stop_key_repeat(&mut self) {
         self.key_repeat.stop();
+    }
+
+    pub(in crate::core) fn record_hotkey_trigger(&mut self, serial: Serial) {
+        self.last_hotkey_trigger_serial = Some(serial);
     }
 
     pub(in crate::core) fn wm_action_for(&self, key: &ShortcutKey) -> Option<WmShortcutAction> {
@@ -1004,6 +1010,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
             self.cycling_state.set_pending_cycle_key(keycode);
             Some(binding)
         } else if tap && let Binding::Client(hotkey) = &binding {
+            self.input_state.keyboard.record_hotkey_trigger(serial);
             hotkey.triggered(serial, time);
             hotkey.released(serial, time);
             None
