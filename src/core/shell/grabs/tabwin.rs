@@ -17,7 +17,6 @@
 
 use std::collections::HashSet;
 
-use gtk::gdk::ModifierType;
 use smithay::{
     backend::input::{InputTime, KeyState, TouchSlot},
     desktop::WindowSurface,
@@ -41,7 +40,7 @@ use crate::{
         config::WmShortcutAction,
         cycle::{CyclingPhase, TabwinGrab},
         focus::PointerFocusTarget,
-        input::{KeyContext, KeyContextState, current_keyboard_modifier_and_layout, key_context_from_handle},
+        input::{KeyContext, KeyContextState, ModifierMask, current_keyboard_modifier_and_layout, key_context_from_handle},
         shell::{WindowElement, grabs::common::keysyms_for_keycode},
         state::Xfwl4State,
         util::ScrollAccumulator,
@@ -336,7 +335,7 @@ impl<BackendData: Backend + 'static> TabwinKeyboardGrab<BackendData> {
         &mut self,
         data: &mut Xfwl4State<BackendData>,
         handle: &mut KeyboardInnerHandle<'_, Xfwl4State<BackendData>>,
-        modifier_mask: ModifierType,
+        modifier_mask: ModifierMask,
         keysym: Keysym,
         raw_keysym: Option<Keysym>,
         serial: Serial,
@@ -348,7 +347,7 @@ impl<BackendData: Backend + 'static> TabwinKeyboardGrab<BackendData> {
             .keyboard
             .wm_shortcut_key_for(WmShortcutAction::CycleReverseWindows);
         let next_prev_modifiers =
-            next_key.map_or(ModifierType::empty(), |key| key.modifiers) | prev_key.map_or(ModifierType::empty(), |key| key.modifiers);
+            next_key.map_or(ModifierMask::empty(), |key| key.modifiers) | prev_key.map_or(ModifierMask::empty(), |key| key.modifiers);
 
         let resolve_action = |modifier_mask| {
             data.core
@@ -444,7 +443,7 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
                 .keyboard
                 .wm_shortcut_key_for(WmShortcutAction::CycleReverseWindows);
             let next_prev_modifiers =
-                next_key.map_or(ModifierType::empty(), |key| key.modifiers) | prev_key.map_or(ModifierType::empty(), |key| key.modifiers);
+                next_key.map_or(ModifierMask::empty(), |key| key.modifiers) | prev_key.map_or(ModifierMask::empty(), |key| key.modifiers);
 
             let dismiss = (context.mask_after & !next_prev_modifiers) == context.mask_after;
             if dismiss {

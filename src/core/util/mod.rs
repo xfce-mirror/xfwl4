@@ -50,7 +50,7 @@ pub use scroll::ScrollAccumulator;
 pub use seat_ext::SeatFocusExt;
 pub use xfconf_source::CalloopXfconfSource;
 pub use xfsm_client::{SessionError, SessionEvent, XfsmClient};
-pub use xkb_ext::XkbStateGdkExt;
+pub(in crate::core) use xkb_ext::XkbStateModifierMaskExt;
 
 pub const BTN_LEFT: u32 = 0x110;
 pub const BTN_RIGHT: u32 = 0x111;

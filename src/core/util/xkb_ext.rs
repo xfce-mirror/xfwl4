@@ -17,32 +17,31 @@
 
 use std::sync::LazyLock;
 
-use gtk::gdk;
 use xkbcommon::xkb;
 
-pub trait XkbStateGdkExt {
-    fn gdk_modifier_mask(&self) -> gdk::ModifierType;
+use crate::core::input::ModifierMask;
+
+pub(in crate::core) trait XkbStateModifierMaskExt {
+    fn modifier_mask(&self) -> ModifierMask;
 }
 
-impl XkbStateGdkExt for xkb::State {
-    fn gdk_modifier_mask(&self) -> gdk::ModifierType {
-        // This is from gtk/gdk/wayland/gdkkeys-wayland.c; don't change this.
-        static MAPPING: LazyLock<Vec<(&str, gdk::ModifierType)>> = LazyLock::new(|| {
+impl XkbStateModifierMaskExt for xkb::State {
+    fn modifier_mask(&self) -> ModifierMask {
+        static MAPPING: LazyLock<Vec<(&str, ModifierMask)>> = LazyLock::new(|| {
             vec![
-                (xkb::MOD_NAME_SHIFT, gdk::ModifierType::SHIFT_MASK),
-                (xkb::MOD_NAME_CAPS, gdk::ModifierType::LOCK_MASK),
-                (xkb::MOD_NAME_CTRL, gdk::ModifierType::CONTROL_MASK),
-                (xkb::MOD_NAME_ALT, gdk::ModifierType::MOD1_MASK),
-                (xkb::MOD_NAME_NUM, gdk::ModifierType::MOD2_MASK),
-                ("Mod3", gdk::ModifierType::MOD3_MASK),
-                (xkb::MOD_NAME_LOGO, gdk::ModifierType::MOD4_MASK | gdk::ModifierType::SUPER_MASK),
-                ("Mod5", gdk::ModifierType::MOD5_MASK),
-                ("Super", gdk::ModifierType::SUPER_MASK),
-                ("Hyper", gdk::ModifierType::HYPER_MASK),
+                (xkb::MOD_NAME_SHIFT, ModifierMask::SHIFT),
+                (xkb::MOD_NAME_CTRL, ModifierMask::CONTROL),
+                (xkb::MOD_NAME_ALT, ModifierMask::MOD1),
+                (xkb::MOD_NAME_NUM, ModifierMask::MOD2),
+                ("Mod3", ModifierMask::MOD3),
+                (xkb::MOD_NAME_LOGO, ModifierMask::SUPER),
+                ("Mod5", ModifierMask::MOD5),
+                ("Super", ModifierMask::SUPER),
+                ("Hyper", ModifierMask::HYPER),
             ]
         });
 
-        let mask = MAPPING.iter().fold(gdk::ModifierType::empty(), |accum, (name, mask)| {
+        let mask = MAPPING.iter().fold(ModifierMask::empty(), |accum, (name, mask)| {
             if self.mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE) {
                 accum | *mask
             } else {
@@ -52,8 +51,8 @@ impl XkbStateGdkExt for xkb::State {
 
         // GDK also doesn't add META if MOD1 is set, because GDK treats MOD1 as a synonym for Alt,
         // and does not expect it to be mapped to something else.
-        if self.mod_name_is_active("Meta", xkb::STATE_MODS_EFFECTIVE) && !mask.contains(gdk::ModifierType::MOD1_MASK) {
-            mask | gdk::ModifierType::META_MASK
+        if self.mod_name_is_active("Meta", xkb::STATE_MODS_EFFECTIVE) && !mask.contains(ModifierMask::MOD1) {
+            mask | ModifierMask::META
         } else {
             mask
         }

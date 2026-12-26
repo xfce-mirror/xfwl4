@@ -18,7 +18,6 @@
 use std::{collections::HashMap, fmt, marker::PhantomData, str::FromStr};
 
 use calloop::{LoopHandle, channel};
-use gtk::gdk::ModifierType;
 use smithay::{
     backend::input::{Event, InputEvent, InputTime, KeyState, KeyboardKeyEvent},
     desktop::find_popup_root_surface,
@@ -44,18 +43,32 @@ use crate::{
         config::{CommandShortcut, KeyboardShorctutsConfig, ShortcutChange, WmShortcutAction},
         focus::KeyboardFocusTarget,
         state::{Xfwl4Core, Xfwl4State},
-        util::XkbStateGdkExt,
+        util::XkbStateModifierMaskExt,
     },
 };
 
-/// Ignore caps lock (`LOCK_MASK`) and num lock (`MOD2_MASK`) when matching shortcuts.
+bitflags::bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub(in crate::core) struct ModifierMask: u16 {
+        const SHIFT = 1 << 0;
+        const CONTROL = 1 << 1;
+        const MOD1 = 1 << 2;
+        const MOD2 = 1 << 3;
+        const MOD3 = 1 << 4;
+        const MOD5 = 1 << 5;
+        const SUPER = 1 << 6;
+        const HYPER = 1 << 7;
+        const META = 1 << 8;
+    }
+}
+
+/// Ignore num lock (`MOD2`) when matching shortcuts.
 ///
 /// We should also ignore scroll lock, but xkbcommon doesn't expose a name for it, and finding it
 /// would require annoying runtime detection that would have to be redone whenever the keymap
 /// changes.  Often scroll lock isn't mapped as a modifier (and it's uncommon to be use the key
 /// anyway), so hopefully this is ok.
-pub(in crate::core) const IGNORED_MODIFIERS: ModifierType =
-    ModifierType::from_bits_truncate(ModifierType::LOCK_MASK.bits() | ModifierType::MOD2_MASK.bits());
+pub(in crate::core) const IGNORED_MODIFIERS: ModifierMask = ModifierMask::MOD2;
 
 pub(in crate::core) struct KeyboardState<BackendData: Backend + 'static> {
     key_repeat: KeyRepeat<Xfwl4State<BackendData>>,
@@ -79,12 +92,12 @@ pub(in crate::core) enum ShortcutScope {
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub struct ShortcutKey {
     pub(in crate::core) keysym: Keysym,
-    pub(in crate::core) modifiers: ModifierType,
+    pub(in crate::core) modifiers: ModifierMask,
     _ignored: PhantomData<()>,
 }
 
 impl ShortcutKey {
-    pub(in crate::core) fn new(keysym: Keysym, modifiers: ModifierType) -> Self {
+    pub(in crate::core) fn new(keysym: Keysym, modifiers: ModifierMask) -> Self {
         Self {
             keysym,
             modifiers: shortcut_modifier_mask(modifiers),
@@ -93,7 +106,7 @@ impl ShortcutKey {
     }
 }
 
-impl From<ShortcutKey> for (Keysym, ModifierType) {
+impl From<ShortcutKey> for (Keysym, ModifierMask) {
     fn from(value: ShortcutKey) -> Self {
         (value.keysym, value.modifiers)
     }
@@ -136,7 +149,7 @@ struct ShortcutRuntime {
 
 #[derive(Clone, Copy)]
 pub(in crate::core) struct KeyContextState {
-    pub raw_modifier_mask: ModifierType,
+    pub raw_modifier_mask: ModifierMask,
     pub active_layout: Layout,
     pub modifiers: ModifiersState,
 }
@@ -146,9 +159,9 @@ pub(in crate::core) struct KeyContext {
     pub keycode: Keycode,
     pub keysym: Keysym,
     pub configured_candidates: Vec<Keysym>,
-    pub mask_before: ModifierType,
-    pub mask_after: ModifierType,
-    pub raw_modifier_mask_after: ModifierType,
+    pub mask_before: ModifierMask,
+    pub mask_after: ModifierMask,
+    pub raw_modifier_mask_after: ModifierMask,
     pub active_layout_after: Layout,
     pub modifiers_before: ModifiersState,
     pub modifiers_after: ModifiersState,
@@ -209,7 +222,7 @@ impl ShortcutRuntime {
             .map(|index| self.held.remove(index))
     }
 
-    fn disarm_armed_if_required_modifiers_lost(&mut self, mask_after: ModifierType) {
+    fn disarm_armed_if_required_modifiers_lost(&mut self, mask_after: ModifierMask) {
         self.disarm_where(|held| (mask_after & held.key.modifiers) != held.key.modifiers);
     }
 
@@ -386,7 +399,7 @@ impl<BackendData: Backend + 'static> KeyboardState<BackendData> {
 
     fn rearm(
         &mut self,
-        mask_after: ModifierType,
+        mask_after: ModifierMask,
         pressed_keys: &[(Keycode, Keysym)],
         activation_allowed: bool,
     ) -> Option<(Keycode, Binding)> {
@@ -813,7 +826,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
 
     fn handle_modifier_mask_change(
         &mut self,
-        mask_after: ModifierType,
+        mask_after: ModifierMask,
         pressed_keys: &[(Keycode, Keysym)],
         activation_allowed: bool,
     ) -> Option<Binding> {
@@ -854,7 +867,7 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
 
     pub(in crate::core) fn resolve_configured_wm_shortcut_action(
         &self,
-        modifier_mask: ModifierType,
+        modifier_mask: ModifierMask,
         keysym: Keysym,
     ) -> Option<WmShortcutAction> {
         let key = ShortcutKey::new(keysym, modifier_mask);
@@ -862,13 +875,8 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
     }
 }
 
-fn shortcut_modifier_mask(mask: ModifierType) -> ModifierType {
-    let mut mask = mask & !IGNORED_MODIFIERS;
-    if mask.contains(ModifierType::MOD4_MASK) {
-        mask.remove(ModifierType::MOD4_MASK);
-        mask.insert(ModifierType::SUPER_MASK);
-    }
-    mask
+fn shortcut_modifier_mask(mask: ModifierMask) -> ModifierMask {
+    mask & !IGNORED_MODIFIERS
 }
 
 fn is_wm_shortcut_activatable(action: WmShortcutAction) -> bool {
@@ -921,7 +929,7 @@ pub(in crate::core) fn key_context_from_handle(
         let xkb = handle.xkb().lock().unwrap();
         // SAFETY: The state is not used outside of this locked Xkb borrow.
         let state = unsafe { xkb.state() };
-        let modifier_mask_after = state.gdk_modifier_mask();
+        let modifier_mask_after = state.modifier_mask();
         let active_layout_after = xkb.active_layout();
         let level0_candidates = keymap_level0_candidate_keysyms(&xkb, keycode, active_layout_after);
         (modifier_mask_after, active_layout_after, level0_candidates)
@@ -968,19 +976,18 @@ where
         })
 }
 
-fn modifier_keysym_mask(keysym: Keysym) -> ModifierType {
+fn modifier_keysym_mask(keysym: Keysym) -> ModifierMask {
     match keysym {
-        Keysym::Shift_L | Keysym::Shift_R => ModifierType::SHIFT_MASK,
-        Keysym::Control_L | Keysym::Control_R => ModifierType::CONTROL_MASK,
-        Keysym::Alt_L | Keysym::Alt_R => ModifierType::MOD1_MASK,
-        Keysym::Meta_L | Keysym::Meta_R => ModifierType::META_MASK,
-        Keysym::Super_L | Keysym::Super_R => ModifierType::SUPER_MASK,
-        Keysym::Hyper_L | Keysym::Hyper_R => ModifierType::HYPER_MASK,
-        Keysym::ISO_Level3_Shift | Keysym::Mode_switch => ModifierType::MOD5_MASK,
-        Keysym::ISO_Level5_Shift => ModifierType::MOD3_MASK,
-        Keysym::Caps_Lock | Keysym::Shift_Lock => ModifierType::LOCK_MASK,
-        Keysym::Num_Lock => ModifierType::MOD2_MASK,
-        _ => ModifierType::empty(),
+        Keysym::Shift_L | Keysym::Shift_R => ModifierMask::SHIFT,
+        Keysym::Control_L | Keysym::Control_R => ModifierMask::CONTROL,
+        Keysym::Alt_L | Keysym::Alt_R => ModifierMask::MOD1,
+        Keysym::Meta_L | Keysym::Meta_R => ModifierMask::META,
+        Keysym::Super_L | Keysym::Super_R => ModifierMask::SUPER,
+        Keysym::Hyper_L | Keysym::Hyper_R => ModifierMask::HYPER,
+        Keysym::ISO_Level3_Shift | Keysym::Mode_switch => ModifierMask::MOD5,
+        Keysym::ISO_Level5_Shift => ModifierMask::MOD3,
+        Keysym::Num_Lock => ModifierMask::MOD2,
+        _ => ModifierMask::empty(),
     }
 }
 
@@ -997,17 +1004,17 @@ fn activation_precondition_holds(shortcut: &ShortcutKey, trigger_keycode: Keycod
 pub(in crate::core) fn current_keyboard_modifier_and_layout<BackendData: Backend + 'static>(
     keyboard: &KeyboardHandle<Xfwl4State<BackendData>>,
     data: &mut Xfwl4State<BackendData>,
-) -> (ModifierType, Layout) {
+) -> (ModifierMask, Layout) {
     keyboard.with_xkb_state(data, |ctx| {
         let xkb = ctx.xkb().lock().unwrap();
         // SAFETY: The state is not used outside of this locked Xkb borrow.
         let state = unsafe { xkb.state() };
-        (state.gdk_modifier_mask(), xkb.active_layout())
+        (state.modifier_mask(), xkb.active_layout())
     })
 }
 
-fn is_reserved_quit_shortcut(modifier_mask: ModifierType, keysym: Keysym) -> bool {
-    modifier_mask == (ModifierType::CONTROL_MASK | ModifierType::MOD1_MASK) && keysym == Keysym::BackSpace
+fn is_reserved_quit_shortcut(modifier_mask: ModifierMask, keysym: Keysym) -> bool {
+    modifier_mask == (ModifierMask::CONTROL | ModifierMask::MOD1) && keysym == Keysym::BackSpace
 }
 
 fn is_reserved_vt_switch_shortcut(keysym: Keysym) -> bool {
@@ -1038,10 +1045,9 @@ fn apply_shortcut_change<ActionType>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Binding, CommandShortcut, HeldState, KeyContext, ShortcutKey, ShortcutRuntime, WmShortcutAction, activation_precondition_holds,
-        configured_candidate_keysyms_from_parts, resolve_configured_with,
+        Binding, CommandShortcut, HeldState, KeyContext, ModifierMask, ShortcutKey, ShortcutRuntime, WmShortcutAction,
+        activation_precondition_holds, configured_candidate_keysyms_from_parts, resolve_configured_with,
     };
-    use gtk::gdk::ModifierType;
     use smithay::input::keyboard::{Layout, ModifiersState};
     use xkbcommon::xkb::{Keycode, Keysym};
 
@@ -1057,7 +1063,7 @@ mod tests {
 
     #[test]
     fn resolver_family_major_and_nav_fallback() {
-        let map = ModifierType::MOD1_MASK;
+        let map = ModifierMask::MOD1;
         let context = KeyContext {
             keycode: Keycode::new(38),
             keysym: Keysym::d,
@@ -1095,7 +1101,7 @@ mod tests {
 
     #[test]
     fn activation_precondition_allows_only_modifiers_and_trigger() {
-        let shortcut = ShortcutKey::new(Keysym::a, ModifierType::CONTROL_MASK);
+        let shortcut = ShortcutKey::new(Keysym::a, ModifierMask::CONTROL);
         let trigger = Keycode::new(38);
         let ctrl = Keycode::new(37);
         assert!(activation_precondition_holds(
@@ -1118,19 +1124,19 @@ mod tests {
     #[test]
     fn runtime_swallows_dead_held_and_selects_oldest_rearm() {
         let mut runtime = ShortcutRuntime::default();
-        let key = ShortcutKey::new(Keysym::a, ModifierType::CONTROL_MASK);
+        let key = ShortcutKey::new(Keysym::a, ModifierMask::CONTROL);
         runtime.push_held(Keycode::new(38), key, HeldState::Armed);
         assert!(runtime.take_held(Keycode::new(38)).is_some());
 
-        let older = ShortcutKey::new(Keysym::b, ModifierType::CONTROL_MASK);
-        let newer = ShortcutKey::new(Keysym::c, ModifierType::CONTROL_MASK);
+        let older = ShortcutKey::new(Keysym::b, ModifierMask::CONTROL);
+        let newer = ShortcutKey::new(Keysym::c, ModifierMask::CONTROL);
         runtime.push_held(Keycode::new(39), older, HeldState::Disarmed);
         runtime.push_held(Keycode::new(40), newer, HeldState::Disarmed);
         runtime.deaden_key(&older);
         let candidates = runtime
             .held
             .iter()
-            .filter(|held| held.state == HeldState::Disarmed && held.key.modifiers == ModifierType::CONTROL_MASK)
+            .filter(|held| held.state == HeldState::Disarmed && held.key.modifiers == ModifierMask::CONTROL)
             .collect::<Vec<_>>();
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].keycode, Keycode::new(40));
@@ -1143,18 +1149,18 @@ mod tests {
     #[test]
     fn runtime_disarms_only_when_required_modifiers_are_lost() {
         let mut runtime = ShortcutRuntime::default();
-        let key = ShortcutKey::new(Keysym::a, ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK);
+        let key = ShortcutKey::new(Keysym::a, ModifierMask::CONTROL | ModifierMask::SHIFT);
         runtime.push_held(Keycode::new(38), key, HeldState::Armed);
-        runtime.disarm_armed_if_required_modifiers_lost(ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK);
+        runtime.disarm_armed_if_required_modifiers_lost(ModifierMask::CONTROL | ModifierMask::SHIFT);
         assert!(matches!(runtime.held[0].state, HeldState::Armed));
-        runtime.disarm_armed_if_required_modifiers_lost(ModifierType::SHIFT_MASK);
+        runtime.disarm_armed_if_required_modifiers_lost(ModifierMask::SHIFT);
         assert!(matches!(runtime.held[0].state, HeldState::Disarmed));
     }
 
     #[test]
     fn runtime_tap_cancel_and_teardown_clear() {
         let mut runtime = ShortcutRuntime::default();
-        let key = ShortcutKey::new(Keysym::Super_L, ModifierType::SUPER_MASK);
+        let key = ShortcutKey::new(Keysym::Super_L, ModifierMask::SUPER);
         runtime.set_tap(Keycode::new(133), key, Binding::Wm(WmShortcutAction::PopupMenu));
         runtime.cancel_tap();
         assert!(runtime.take_tap().is_none());

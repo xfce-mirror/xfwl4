@@ -18,7 +18,8 @@
 use std::str::FromStr;
 
 use anyhow::anyhow;
-use gtk::gdk::ModifierType;
+
+use crate::core::input::ModifierMask;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TitlebarButtonLayout {
@@ -166,20 +167,20 @@ pub enum EasyClickKey {
 }
 
 impl EasyClickKey {
-    pub fn modifier_mask(&self) -> ModifierType {
+    pub(in crate::core) fn modifier_mask(&self) -> ModifierMask {
         match self {
-            Self::None => ModifierType::empty(),
-            Self::Alt => ModifierType::MOD1_MASK,
-            Self::Control => ModifierType::CONTROL_MASK,
-            Self::Hyper => ModifierType::HYPER_MASK,
-            Self::Meta => ModifierType::META_MASK,
-            Self::Shift => ModifierType::SHIFT_MASK,
-            Self::Super => ModifierType::SUPER_MASK | ModifierType::MOD4_MASK,
-            Self::Mod1 => ModifierType::MOD1_MASK,
-            Self::Mod2 => ModifierType::MOD2_MASK,
-            Self::Mod3 => ModifierType::MOD3_MASK,
-            Self::Mod4 => ModifierType::MOD4_MASK,
-            Self::Mod5 => ModifierType::MOD5_MASK,
+            Self::None => ModifierMask::empty(),
+            Self::Alt => ModifierMask::MOD1,
+            Self::Control => ModifierMask::CONTROL,
+            Self::Hyper => ModifierMask::HYPER,
+            Self::Meta => ModifierMask::META,
+            Self::Shift => ModifierMask::SHIFT,
+            Self::Super => ModifierMask::SUPER,
+            Self::Mod1 => ModifierMask::MOD1,
+            Self::Mod2 => ModifierMask::MOD2,
+            Self::Mod3 => ModifierMask::MOD3,
+            Self::Mod4 => ModifierMask::SUPER,
+            Self::Mod5 => ModifierMask::MOD5,
         }
     }
 }

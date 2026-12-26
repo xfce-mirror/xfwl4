@@ -18,10 +18,14 @@
 use std::{ffi::OsString, str::FromStr};
 
 use anyhow::anyhow;
-use gtk::gdk::ModifierType;
 use xkbcommon::xkb::Keysym;
 
-use crate::core::{input::ShortcutKey, placement::FillMode, shell::TileMode, util::Direction};
+use crate::core::{
+    input::{ModifierMask, ShortcutKey},
+    placement::FillMode,
+    shell::TileMode,
+    util::Direction,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SwitchWorkspace {
@@ -184,27 +188,27 @@ impl FromStr for CommandShortcut {
 }
 
 pub(in crate::core) fn parse_accelerator(accelerator: &str) -> Option<ShortcutKey> {
-    const MODIFIER_NAMES: &[(&str, ModifierType)] = &[
-        ("release>", ModifierType::RELEASE_MASK),
+    const MODIFIER_NAMES: &[(&str, ModifierMask)] = &[
+        ("release>", ModifierMask::empty()),
         // GDK has GDK_CONTROL_MASK hard-coded for <Primary> the Wayland backend
-        ("primary>", ModifierType::CONTROL_MASK),
-        ("control>", ModifierType::CONTROL_MASK),
-        ("shift>", ModifierType::SHIFT_MASK),
-        ("shft>", ModifierType::SHIFT_MASK),
-        ("ctrl>", ModifierType::CONTROL_MASK),
-        ("ctl>", ModifierType::CONTROL_MASK),
-        ("alt>", ModifierType::MOD1_MASK),
-        ("meta>", ModifierType::META_MASK),
-        ("hyper>", ModifierType::HYPER_MASK),
-        ("super>", ModifierType::SUPER_MASK),
-        ("mod1>", ModifierType::MOD1_MASK),
-        ("mod2>", ModifierType::MOD2_MASK),
-        ("mod3>", ModifierType::MOD3_MASK),
-        ("mod4>", ModifierType::MOD4_MASK),
-        ("mod5>", ModifierType::MOD5_MASK),
+        ("primary>", ModifierMask::CONTROL),
+        ("control>", ModifierMask::CONTROL),
+        ("shift>", ModifierMask::SHIFT),
+        ("shft>", ModifierMask::SHIFT),
+        ("ctrl>", ModifierMask::CONTROL),
+        ("ctl>", ModifierMask::CONTROL),
+        ("alt>", ModifierMask::MOD1),
+        ("meta>", ModifierMask::META),
+        ("hyper>", ModifierMask::HYPER),
+        ("super>", ModifierMask::SUPER),
+        ("mod1>", ModifierMask::MOD1),
+        ("mod2>", ModifierMask::MOD2),
+        ("mod3>", ModifierMask::MOD3),
+        ("mod4>", ModifierMask::SUPER),
+        ("mod5>", ModifierMask::MOD5),
     ];
 
-    fn test_and_strip_modifier(s: &str) -> Option<(ModifierType, &str)> {
+    fn test_and_strip_modifier(s: &str) -> Option<(ModifierMask, &str)> {
         MODIFIER_NAMES.iter().find_map(|(suffix, mask)| {
             s.get(..suffix.len())
                 .filter(|prefix| prefix.eq_ignore_ascii_case(suffix))
@@ -214,7 +218,7 @@ pub(in crate::core) fn parse_accelerator(accelerator: &str) -> Option<ShortcutKe
 
     let mut s = accelerator;
 
-    let mut modifiers = ModifierType::empty();
+    let mut modifiers = ModifierMask::empty();
     while let Some(rest) = s.strip_prefix('<') {
         if let Some((found_mask, rest)) = test_and_strip_modifier(rest) {
             modifiers |= found_mask;
@@ -225,7 +229,7 @@ pub(in crate::core) fn parse_accelerator(accelerator: &str) -> Option<ShortcutKe
     }
 
     let keysym = xkbcommon::xkb::keysym_from_name(s, xkbcommon::xkb::KEYSYM_NO_FLAGS);
-    if keysym == Keysym::NoSymbol && modifiers == ModifierType::empty() {
+    if keysym == Keysym::NoSymbol && modifiers.is_empty() {
         None
     } else {
         Some(ShortcutKey::new(keysym, modifiers))
@@ -235,64 +239,54 @@ pub(in crate::core) fn parse_accelerator(accelerator: &str) -> Option<ShortcutKe
 #[cfg(test)]
 mod tests {
     use super::parse_accelerator;
-    use crate::core::input::ShortcutKey;
-    use gtk::gdk::ModifierType;
+    use crate::core::input::{ModifierMask, ShortcutKey};
     use xkbcommon::xkb::Keysym;
 
-    const PRIMARY: ModifierType = ModifierType::CONTROL_MASK;
+    const PRIMARY: ModifierMask = ModifierMask::CONTROL;
 
     fn parse(s: &str) -> Option<ShortcutKey> {
         parse_accelerator(s)
     }
 
-    fn key(keysym: Keysym, modifiers: ModifierType) -> Option<ShortcutKey> {
+    fn key(keysym: Keysym, modifiers: ModifierMask) -> Option<ShortcutKey> {
         Some(ShortcutKey::new(keysym, modifiers))
     }
 
     #[test]
     fn bare_keys() {
-        assert_eq!(parse("Down"), key(Keysym::Down, ModifierType::empty()));
-        assert_eq!(parse("Escape"), key(Keysym::Escape, ModifierType::empty()));
-        assert_eq!(parse("Left"), key(Keysym::Left, ModifierType::empty()));
-        assert_eq!(parse("Right"), key(Keysym::Right, ModifierType::empty()));
-        assert_eq!(parse("Up"), key(Keysym::Up, ModifierType::empty()));
-        assert_eq!(parse("Print"), key(Keysym::Print, ModifierType::empty()));
-        assert_eq!(parse("F9"), key(Keysym::F9, ModifierType::empty()));
+        assert_eq!(parse("Down"), key(Keysym::Down, ModifierMask::empty()));
+        assert_eq!(parse("Escape"), key(Keysym::Escape, ModifierMask::empty()));
+        assert_eq!(parse("Left"), key(Keysym::Left, ModifierMask::empty()));
+        assert_eq!(parse("Right"), key(Keysym::Right, ModifierMask::empty()));
+        assert_eq!(parse("Up"), key(Keysym::Up, ModifierMask::empty()));
+        assert_eq!(parse("Print"), key(Keysym::Print, ModifierMask::empty()));
+        assert_eq!(parse("F9"), key(Keysym::F9, ModifierMask::empty()));
     }
 
     #[test]
     fn single_modifier() {
-        assert_eq!(parse("<Alt>F1"), key(Keysym::F1, ModifierType::MOD1_MASK));
-        assert_eq!(parse("<Alt>space"), key(Keysym::space, ModifierType::MOD1_MASK));
-        assert_eq!(parse("<Alt>grave"), key(Keysym::grave, ModifierType::MOD1_MASK));
-        assert_eq!(parse("<Alt>Delete"), key(Keysym::Delete, ModifierType::MOD1_MASK));
-        assert_eq!(parse("<Super>l"), key(Keysym::l, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Super>d"), key(Keysym::d, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Super>f"), key(Keysym::f, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Shift>Print"), key(Keysym::Print, ModifierType::SHIFT_MASK));
+        assert_eq!(parse("<Alt>F1"), key(Keysym::F1, ModifierMask::MOD1));
+        assert_eq!(parse("<Alt>space"), key(Keysym::space, ModifierMask::MOD1));
+        assert_eq!(parse("<Alt>grave"), key(Keysym::grave, ModifierMask::MOD1));
+        assert_eq!(parse("<Alt>Delete"), key(Keysym::Delete, ModifierMask::MOD1));
+        assert_eq!(parse("<Super>l"), key(Keysym::l, ModifierMask::SUPER));
+        assert_eq!(parse("<Super>d"), key(Keysym::d, ModifierMask::SUPER));
+        assert_eq!(parse("<Super>f"), key(Keysym::f, ModifierMask::SUPER));
+        assert_eq!(parse("<Shift>Print"), key(Keysym::Print, ModifierMask::SHIFT));
         assert_eq!(parse("<Primary>Escape"), key(Keysym::Escape, PRIMARY));
     }
 
     #[test]
     fn two_modifiers() {
-        assert_eq!(
-            parse("<Primary><Alt>Delete"),
-            key(Keysym::Delete, PRIMARY | ModifierType::MOD1_MASK)
-        );
-        assert_eq!(parse("<Primary><Alt>Left"), key(Keysym::Left, PRIMARY | ModifierType::MOD1_MASK));
-        assert_eq!(parse("<Primary><Alt>Down"), key(Keysym::Down, PRIMARY | ModifierType::MOD1_MASK));
-        assert_eq!(parse("<Primary><Alt>KP_1"), key(Keysym::KP_1, PRIMARY | ModifierType::MOD1_MASK));
-        assert_eq!(
-            parse("<Alt><Super>s"),
-            key(Keysym::s, ModifierType::MOD1_MASK | ModifierType::SUPER_MASK)
-        );
-        assert_eq!(
-            parse("<Primary><Shift>Escape"),
-            key(Keysym::Escape, PRIMARY | ModifierType::SHIFT_MASK)
-        );
+        assert_eq!(parse("<Primary><Alt>Delete"), key(Keysym::Delete, PRIMARY | ModifierMask::MOD1));
+        assert_eq!(parse("<Primary><Alt>Left"), key(Keysym::Left, PRIMARY | ModifierMask::MOD1));
+        assert_eq!(parse("<Primary><Alt>Down"), key(Keysym::Down, PRIMARY | ModifierMask::MOD1));
+        assert_eq!(parse("<Primary><Alt>KP_1"), key(Keysym::KP_1, PRIMARY | ModifierMask::MOD1));
+        assert_eq!(parse("<Alt><Super>s"), key(Keysym::s, ModifierMask::MOD1 | ModifierMask::SUPER));
+        assert_eq!(parse("<Primary><Shift>Escape"), key(Keysym::Escape, PRIMARY | ModifierMask::SHIFT));
         assert_eq!(
             parse("<Shift><Alt>Page_Down"),
-            key(Keysym::Page_Down, ModifierType::SHIFT_MASK | ModifierType::MOD1_MASK)
+            key(Keysym::Page_Down, ModifierMask::SHIFT | ModifierMask::MOD1)
         );
     }
 
@@ -300,73 +294,70 @@ mod tests {
     fn three_modifiers() {
         assert_eq!(
             parse("<Primary><Shift><Alt>Left"),
-            key(Keysym::Left, PRIMARY | ModifierType::SHIFT_MASK | ModifierType::MOD1_MASK),
+            key(Keysym::Left, PRIMARY | ModifierMask::SHIFT | ModifierMask::MOD1),
         );
         assert_eq!(
             parse("<Primary><Shift><Alt>Right"),
-            key(Keysym::Right, PRIMARY | ModifierType::SHIFT_MASK | ModifierType::MOD1_MASK),
+            key(Keysym::Right, PRIMARY | ModifierMask::SHIFT | ModifierMask::MOD1),
         );
     }
 
     #[test]
     fn xf86_keys() {
-        assert_eq!(parse("XF86Mail"), key(Keysym::XF86_Mail, ModifierType::empty()));
-        assert_eq!(parse("XF86Display"), key(Keysym::XF86_Display, ModifierType::empty()));
-        assert_eq!(parse("XF86WWW"), key(Keysym::XF86_WWW, ModifierType::empty()));
+        assert_eq!(parse("XF86Mail"), key(Keysym::XF86_Mail, ModifierMask::empty()));
+        assert_eq!(parse("XF86Display"), key(Keysym::XF86_Display, ModifierMask::empty()));
+        assert_eq!(parse("XF86WWW"), key(Keysym::XF86_WWW, ModifierMask::empty()));
     }
 
     #[test]
     fn modifier_aliases() {
-        assert_eq!(parse("<Control>F1"), key(Keysym::F1, ModifierType::CONTROL_MASK));
-        assert_eq!(parse("<Ctrl>F1"), key(Keysym::F1, ModifierType::CONTROL_MASK));
-        assert_eq!(parse("<Ctl>F1"), key(Keysym::F1, ModifierType::CONTROL_MASK));
+        assert_eq!(parse("<Control>F1"), key(Keysym::F1, ModifierMask::CONTROL));
+        assert_eq!(parse("<Ctrl>F1"), key(Keysym::F1, ModifierMask::CONTROL));
+        assert_eq!(parse("<Ctl>F1"), key(Keysym::F1, ModifierMask::CONTROL));
         assert_eq!(parse("<Primary>F1"), key(Keysym::F1, PRIMARY));
     }
 
     #[test]
     fn case_insensitive_modifiers() {
-        assert_eq!(parse("<alt>F1"), key(Keysym::F1, ModifierType::MOD1_MASK));
-        assert_eq!(parse("<ALT>F1"), key(Keysym::F1, ModifierType::MOD1_MASK));
-        assert_eq!(parse("<SUPER>l"), key(Keysym::l, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<SHIFT>Print"), key(Keysym::Print, ModifierType::SHIFT_MASK));
+        assert_eq!(parse("<alt>F1"), key(Keysym::F1, ModifierMask::MOD1));
+        assert_eq!(parse("<ALT>F1"), key(Keysym::F1, ModifierMask::MOD1));
+        assert_eq!(parse("<SUPER>l"), key(Keysym::l, ModifierMask::SUPER));
+        assert_eq!(parse("<SHIFT>Print"), key(Keysym::Print, ModifierMask::SHIFT));
     }
 
     #[test]
     fn mod_n_modifiers() {
-        assert_eq!(parse("<Mod1>a"), key(Keysym::a, ModifierType::MOD1_MASK));
-        assert_eq!(parse("<Mod2>a"), key(Keysym::a, ModifierType::empty()));
-        assert_eq!(parse("<Mod3>a"), key(Keysym::a, ModifierType::MOD3_MASK));
-        assert_eq!(parse("<Mod4>a"), key(Keysym::a, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Mod5>a"), key(Keysym::a, ModifierType::MOD5_MASK));
+        assert_eq!(parse("<Mod1>a"), key(Keysym::a, ModifierMask::MOD1));
+        assert_eq!(parse("<Mod2>a"), key(Keysym::a, ModifierMask::empty()));
+        assert_eq!(parse("<Mod3>a"), key(Keysym::a, ModifierMask::MOD3));
+        assert_eq!(parse("<Mod4>a"), key(Keysym::a, ModifierMask::SUPER));
+        assert_eq!(parse("<Mod5>a"), key(Keysym::a, ModifierMask::MOD5));
     }
 
     #[test]
     fn hex_keysym() {
-        assert_eq!(parse("0xff0d"), key(Keysym::Return, ModifierType::empty()));
-        assert_eq!(parse("0xff08"), key(Keysym::BackSpace, ModifierType::empty()));
-        assert_eq!(parse("0xff1b"), key(Keysym::Escape, ModifierType::empty()));
-        assert_eq!(parse("0xff09"), key(Keysym::Tab, ModifierType::empty()));
-        assert_eq!(parse("0x0061"), key(Keysym::a, ModifierType::empty()));
-        assert_eq!(parse("0x0020"), key(Keysym::space, ModifierType::empty()));
-        assert_eq!(parse("0xFFE1"), key(Keysym::Shift_L, ModifierType::empty()));
-        assert_eq!(parse("<Alt>0xff08"), key(Keysym::BackSpace, ModifierType::MOD1_MASK));
-        assert_eq!(
-            parse("<Primary><Alt>0xff0d"),
-            key(Keysym::Return, PRIMARY | ModifierType::MOD1_MASK)
-        );
+        assert_eq!(parse("0xff0d"), key(Keysym::Return, ModifierMask::empty()));
+        assert_eq!(parse("0xff08"), key(Keysym::BackSpace, ModifierMask::empty()));
+        assert_eq!(parse("0xff1b"), key(Keysym::Escape, ModifierMask::empty()));
+        assert_eq!(parse("0xff09"), key(Keysym::Tab, ModifierMask::empty()));
+        assert_eq!(parse("0x0061"), key(Keysym::a, ModifierMask::empty()));
+        assert_eq!(parse("0x0020"), key(Keysym::space, ModifierMask::empty()));
+        assert_eq!(parse("0xFFE1"), key(Keysym::Shift_L, ModifierMask::empty()));
+        assert_eq!(parse("<Alt>0xff08"), key(Keysym::BackSpace, ModifierMask::MOD1));
+        assert_eq!(parse("<Primary><Alt>0xff0d"), key(Keysym::Return, PRIMARY | ModifierMask::MOD1));
         assert_eq!(parse("0x0000"), None);
     }
 
     #[test]
     fn keypad_keys() {
-        assert_eq!(parse("<Super>KP_Down"), key(Keysym::KP_Down, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Super>KP_Home"), key(Keysym::KP_Home, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Super>KP_Left"), key(Keysym::KP_Left, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Super>KP_Right"), key(Keysym::KP_Right, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Super>KP_Up"), key(Keysym::KP_Up, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Super>KP_Page_Up"), key(Keysym::KP_Page_Up, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Super>KP_Next"), key(Keysym::KP_Next, ModifierType::SUPER_MASK));
-        assert_eq!(parse("<Super>KP_End"), key(Keysym::KP_End, ModifierType::SUPER_MASK));
+        assert_eq!(parse("<Super>KP_Down"), key(Keysym::KP_Down, ModifierMask::SUPER));
+        assert_eq!(parse("<Super>KP_Home"), key(Keysym::KP_Home, ModifierMask::SUPER));
+        assert_eq!(parse("<Super>KP_Left"), key(Keysym::KP_Left, ModifierMask::SUPER));
+        assert_eq!(parse("<Super>KP_Right"), key(Keysym::KP_Right, ModifierMask::SUPER));
+        assert_eq!(parse("<Super>KP_Up"), key(Keysym::KP_Up, ModifierMask::SUPER));
+        assert_eq!(parse("<Super>KP_Page_Up"), key(Keysym::KP_Page_Up, ModifierMask::SUPER));
+        assert_eq!(parse("<Super>KP_Next"), key(Keysym::KP_Next, ModifierMask::SUPER));
+        assert_eq!(parse("<Super>KP_End"), key(Keysym::KP_End, ModifierMask::SUPER));
     }
 
     #[test]
@@ -376,26 +367,31 @@ mod tests {
     }
 
     #[test]
-    fn unknown_tag_skipped() {
-        assert_eq!(parse("<Bogus>F1"), key(Keysym::F1, ModifierType::empty()));
-        assert_eq!(parse("<Bogus><Alt>F1"), key(Keysym::F1, ModifierType::MOD1_MASK));
+    fn unknown_tags_skipped() {
+        assert_eq!(parse("<Bogus>F1"), key(Keysym::F1, ModifierMask::empty()));
+        assert_eq!(parse("<Bogus><Alt>F1"), key(Keysym::F1, ModifierMask::MOD1));
+    }
+
+    #[test]
+    fn release_tag_discarded() {
+        assert_eq!(parse("<release>F1"), key(Keysym::F1, ModifierMask::empty()));
     }
 
     #[test]
     fn modifiers_only() {
         let result = parse("<Alt>").unwrap();
-        assert_eq!(result.modifiers, ModifierType::MOD1_MASK);
+        assert_eq!(result.modifiers, ModifierMask::MOD1);
         assert_eq!(result.keysym, Keysym::NoSymbol);
     }
 
     #[test]
     fn super_tab() {
-        assert_eq!(parse("<Super>Tab"), key(Keysym::Tab, ModifierType::SUPER_MASK));
+        assert_eq!(parse("<Super>Tab"), key(Keysym::Tab, ModifierMask::SUPER));
     }
 
     #[test]
     fn mod4_and_super_normalize_to_same_key() {
         assert_eq!(parse("<Mod4>a"), parse("<Super>a"));
-        assert_eq!(parse("<Mod2>a"), key(Keysym::a, ModifierType::empty()));
+        assert_eq!(parse("<Mod2>a"), key(Keysym::a, ModifierMask::empty()));
     }
 }

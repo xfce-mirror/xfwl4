@@ -15,7 +15,6 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use gtk::gdk::ModifierType;
 use smithay::{
     backend::input::KeyState,
     input::keyboard::{KeyboardInnerHandle, KeysymHandle},
@@ -26,9 +25,9 @@ use crate::{
     backend::Backend,
     core::{
         config::WmShortcutAction,
-        input::{IGNORED_MODIFIERS, ShortcutKey},
+        input::{ModifierMask, ShortcutKey},
         state::Xfwl4State,
-        util::XkbStateGdkExt,
+        util::XkbStateModifierMaskExt,
     },
 };
 
@@ -50,7 +49,7 @@ pub(super) fn keyboard_move_resize_get_action<BackendData: Backend + 'static>(
     if state == KeyState::Pressed {
         let key = {
             let (modifier_mask, keysym, _) = keysyms_for_keycode(handle, keycode);
-            ShortcutKey::new(keysym, modifier_mask & !(IGNORED_MODIFIERS | ModifierType::MOD4_MASK))
+            ShortcutKey::new(keysym, modifier_mask)
         };
 
         if key.keysym == Keysym::Return || key.keysym == Keysym::KP_Enter || key.keysym == Keysym::ISO_Enter {
@@ -76,7 +75,7 @@ pub(super) fn keyboard_move_resize_get_action<BackendData: Backend + 'static>(
 pub(super) fn keysyms_for_keycode<BackendData: Backend + 'static>(
     handle: &KeyboardInnerHandle<'_, Xfwl4State<BackendData>>,
     keycode: Keycode,
-) -> (ModifierType, Keysym, Option<Keysym>) {
+) -> (ModifierMask, Keysym, Option<Keysym>) {
     let xkb = handle.xkb();
     let keysym_handle = KeysymHandle::new(&xkb, keycode);
     let keysym = keysym_handle.modified_sym();
@@ -84,7 +83,7 @@ pub(super) fn keysyms_for_keycode<BackendData: Backend + 'static>(
     let xkb = xkb.lock().unwrap();
     // SAFETY: 'state' will not live longer than 'xkb'.
     let state = unsafe { xkb.state() };
-    let modifier_mask = state.gdk_modifier_mask();
+    let modifier_mask = state.modifier_mask();
 
     (modifier_mask, keysym, raw_keysym)
 }

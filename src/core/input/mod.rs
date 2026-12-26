@@ -39,7 +39,8 @@ mod tablet;
 mod touch;
 
 pub(in crate::core) use keyboard::{
-    Binding, IGNORED_MODIFIERS, KeyContext, KeyContextState, ShortcutKey, current_keyboard_modifier_and_layout, key_context_from_handle,
+    Binding, IGNORED_MODIFIERS, KeyContext, KeyContextState, ModifierMask, ShortcutKey, current_keyboard_modifier_and_layout,
+    key_context_from_handle,
 };
 
 pub(in crate::core) struct InputState<BackendData: Backend + 'static> {

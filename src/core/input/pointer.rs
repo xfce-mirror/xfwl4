@@ -69,7 +69,7 @@ use crate::{
         },
         shell::{GrabTrigger, ResizeEdge, WindowElement},
         state::{Xfwl4Core, Xfwl4State},
-        util::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Direction, DoubleClickState, XkbStateGdkExt},
+        util::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Direction, DoubleClickState, XkbStateModifierMaskExt},
     },
 };
 
@@ -350,7 +350,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 let xkb = ctx.xkb().lock().unwrap();
                 // SAFETY: 'state' won't live longer than 'xkb'.
                 let state = unsafe { xkb.state() };
-                state.gdk_modifier_mask()
+                state.modifier_mask()
             }) & !IGNORED_MODIFIERS;
 
             modifier_mask == easy_key.modifier_mask()
