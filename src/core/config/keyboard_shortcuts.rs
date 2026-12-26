@@ -27,6 +27,27 @@ use crate::core::{
     util::Direction,
 };
 
+const LOWER_CASE_RANGES: &[(Keysym, Keysym, i32)] = &[
+    (Keysym::A, Keysym::Z, 0x20),
+    (Keysym::Agrave, Keysym::Odiaeresis, 0x20),
+    (Keysym::Ooblique, Keysym::Thorn, 0x20),
+    (Keysym::Lstroke, Keysym::Sacute, 0x10),
+    (Keysym::Scaron, Keysym::Zacute, 0x10),
+    (Keysym::Zcaron, Keysym::Zabovedot, 0x10),
+    (Keysym::Racute, Keysym::Tcedilla, 0x20),
+    (Keysym::Hstroke, Keysym::Hcircumflex, 0x10),
+    (Keysym::Gbreve, Keysym::Jcircumflex, 0x10),
+    (Keysym::Cabovedot, Keysym::Scircumflex, 0x20),
+    (Keysym::Rcedilla, Keysym::Tslash, 0x10),
+    (Keysym::Amacron, Keysym::Umacron, 0x20),
+    (Keysym::Serbian_DJE, Keysym::Serbian_DZE, -0x10),
+    (Keysym::Cyrillic_YU, Keysym::Cyrillic_HARDSIGN, -0x20),
+    (Keysym::Greek_ALPHAaccent, Keysym::Greek_OMEGAaccent, 0x10),
+    (Keysym::Greek_ALPHA, Keysym::Greek_OMEGA, 0x20),
+];
+
+const LOWER_CASE_SPECIALS: &[(Keysym, Keysym)] = &[(Keysym::Aogonek, Keysym::aogonek), (Keysym::ENG, Keysym::eng)];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SwitchWorkspace {
     Number(u32),
@@ -187,6 +208,25 @@ impl FromStr for CommandShortcut {
     }
 }
 
+fn keysym_to_lower(keysym: Keysym) -> Keysym {
+    let raw = keysym.raw();
+    if (raw & 0xff00_0000) == 0x0100_0000 {
+        char::from_u32(raw & 0x00ff_ffff)
+            .and_then(|c| c.to_lowercase().next())
+            .map_or(keysym, Keysym::from_char)
+    } else {
+        LOWER_CASE_SPECIALS
+            .iter()
+            .find_map(|(from, to)| (*from == keysym).then_some(*to))
+            .or_else(|| {
+                LOWER_CASE_RANGES
+                    .iter()
+                    .find_map(|(from, to, offset)| (keysym >= *from && keysym <= *to).then(|| Keysym::new((raw as i32 + offset) as u32)))
+            })
+            .unwrap_or(keysym)
+    }
+}
+
 pub(in crate::core) fn parse_accelerator(accelerator: &str) -> Option<ShortcutKey> {
     const MODIFIER_NAMES: &[(&str, ModifierMask)] = &[
         ("release>", ModifierMask::empty()),
@@ -229,6 +269,11 @@ pub(in crate::core) fn parse_accelerator(accelerator: &str) -> Option<ShortcutKe
     }
 
     let keysym = xkbcommon::xkb::keysym_from_name(s, xkbcommon::xkb::KEYSYM_NO_FLAGS);
+    let keysym = if modifiers.contains(ModifierMask::SHIFT) {
+        keysym
+    } else {
+        keysym_to_lower(keysym)
+    };
     if keysym == Keysym::NoSymbol && modifiers.is_empty() {
         None
     } else {
@@ -375,6 +420,20 @@ mod tests {
     #[test]
     fn release_tag_discarded() {
         assert_eq!(parse("<release>F1"), key(Keysym::F1, ModifierMask::empty()));
+    }
+
+    #[test]
+    fn keysym_case_folding() {
+        assert_eq!(parse("<Ctrl>A"), key(Keysym::a, ModifierMask::CONTROL));
+        assert_eq!(parse("Agrave"), key(Keysym::agrave, ModifierMask::empty()));
+        assert_eq!(parse("<Ctrl>Aogonek"), key(Keysym::aogonek, ModifierMask::CONTROL));
+        assert_eq!(parse("Lstroke"), key(Keysym::lstroke, ModifierMask::empty()));
+        assert_eq!(parse("Racute"), key(Keysym::racute, ModifierMask::empty()));
+        assert_eq!(parse("Cyrillic_YU"), key(Keysym::Cyrillic_yu, ModifierMask::empty()));
+        assert_eq!(parse("Serbian_DJE"), key(Keysym::Serbian_dje, ModifierMask::empty()));
+        assert_eq!(parse("0x01000041"), key(Keysym::a, ModifierMask::empty()));
+        assert_eq!(parse("0x01000410"), key(Keysym::Cyrillic_a, ModifierMask::empty()));
+        assert_eq!(parse("<Shift>A"), key(Keysym::A, ModifierMask::SHIFT));
     }
 
     #[test]
