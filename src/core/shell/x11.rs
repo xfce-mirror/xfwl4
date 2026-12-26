@@ -725,10 +725,8 @@ impl<BackendData: Backend + 'static> XWaylandKeyboardGrabHandler for Xfwl4State<
     }
 
     fn grab(&mut self, _surface: WlSurface, seat: Seat<Self>, grab: XWaylandKeyboardGrab<Self>) {
-        if !self.core.session_is_locked()
-            && let Some(keyboard) = seat.get_keyboard()
-        {
-            keyboard.set_grab(self, grab, SERIAL_COUNTER.next_serial());
+        if !self.core.session_is_locked() && seat.get_keyboard().is_some() {
+            self.install_keyboard_grab(grab, SERIAL_COUNTER.next_serial());
         }
     }
 }

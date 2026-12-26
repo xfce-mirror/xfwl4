@@ -15,15 +15,12 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::ffi::OsString;
-
 use calloop::LoopHandle;
 use smithay::{backend::input::InputTime, reexports::wayland_server::DisplayHandle};
 
 use crate::{
     backend::Backend,
     core::{
-        config::WmShortcutAction,
         input::{keyboard::KeyboardState, pointer::PointerState},
         shell::WindowElement,
         state::{Xfwl4Core, Xfwl4State},
@@ -41,22 +38,14 @@ mod pointer_constraints;
 mod tablet;
 mod touch;
 
-pub(in crate::core) use keyboard::{IGNORED_MODIFIERS, ShortcutKey};
+pub(in crate::core) use keyboard::{
+    Binding, IGNORED_MODIFIERS, KeyContext, KeyContextState, ShortcutKey, current_keyboard_modifier_and_layout, key_context_from_handle,
+};
 
 pub(in crate::core) struct InputState<BackendData: Backend + 'static> {
     pub(in crate::core) keyboard: KeyboardState<BackendData>,
     pub(in crate::core) pointer: PointerState,
     last_user_interaction: InputTime,
-}
-
-/// Possible results of a keyboard action
-#[derive(Debug)]
-pub(crate) enum KeyAction {
-    Quit,
-    VtSwitch(i32),
-    Run(OsString, Vec<OsString>),
-    WmAction(WmShortcutAction),
-    None,
 }
 
 impl<BackendData: Backend + 'static> InputState<BackendData> {

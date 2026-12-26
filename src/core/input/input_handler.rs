@@ -48,6 +48,33 @@ use crate::{
 
 impl<BackendData: Backend> Xfwl4State<BackendData> {
     pub(crate) fn dispatch_translated_input(&mut self, input: TranslatedInput) {
+        let cancels_tap = matches!(
+            &input,
+            TranslatedInput::Pointer(
+                PointerInputEvent::Button { .. }
+                    | PointerInputEvent::Axis { .. }
+                    | PointerInputEvent::GestureSwipeBegin { .. }
+                    | PointerInputEvent::GestureSwipeUpdate { .. }
+                    | PointerInputEvent::GestureSwipeEnd { .. }
+                    | PointerInputEvent::GesturePinchBegin { .. }
+                    | PointerInputEvent::GesturePinchUpdate { .. }
+                    | PointerInputEvent::GesturePinchEnd { .. }
+                    | PointerInputEvent::GestureHoldBegin { .. }
+                    | PointerInputEvent::GestureHoldEnd { .. }
+            ) | TranslatedInput::Touch(TouchInputEvent::Down { .. } | TouchInputEvent::Up { .. } | TouchInputEvent::Cancel)
+                | TranslatedInput::Tablet(
+                    TabletInputEvent::ToolAxis(_)
+                        | TabletInputEvent::ToolTip(_)
+                        | TabletInputEvent::ToolButton(_)
+                        | TabletInputEvent::PadButton(_)
+                        | TabletInputEvent::PadRing(_)
+                        | TabletInputEvent::PadStrip(_)
+                )
+        );
+        if cancels_tap {
+            self.cancel_shortcut_tap_candidate();
+        }
+
         match &input {
             TranslatedInput::DeviceAdded(_) | TranslatedInput::DeviceRemoved(_) => {}
             _ => self.core.notify_activity(&self.core.seat.clone()),
@@ -56,8 +83,10 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
         match input {
             TranslatedInput::Keyboard(KeyboardInputEvent::Key { keycode, state, time }) => {
                 let serial = SERIAL_COUNTER.next_serial();
-                let action = self.on_keyboard_key(keycode, state, time, serial);
-                self.process_common_key_action(action, serial);
+                let resolution = self.on_keyboard_key(keycode, state, time, serial);
+                if let Some(action) = resolution.action {
+                    self.process_common_key_action(action, serial);
+                }
             }
             TranslatedInput::Pointer(PointerInputEvent::MotionRelative {
                 delta,

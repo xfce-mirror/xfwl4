@@ -228,7 +228,7 @@ pub(in crate::core) fn parse_accelerator(accelerator: &str) -> Option<ShortcutKe
     if keysym == Keysym::NoSymbol && modifiers == ModifierType::empty() {
         None
     } else {
-        Some(ShortcutKey { keysym, modifiers })
+        Some(ShortcutKey::new(keysym, modifiers))
     }
 }
 
@@ -246,7 +246,7 @@ mod tests {
     }
 
     fn key(keysym: Keysym, modifiers: ModifierType) -> Option<ShortcutKey> {
-        Some(ShortcutKey { keysym, modifiers })
+        Some(ShortcutKey::new(keysym, modifiers))
     }
 
     #[test]
@@ -334,9 +334,9 @@ mod tests {
     #[test]
     fn mod_n_modifiers() {
         assert_eq!(parse("<Mod1>a"), key(Keysym::a, ModifierType::MOD1_MASK));
-        assert_eq!(parse("<Mod2>a"), key(Keysym::a, ModifierType::MOD2_MASK));
+        assert_eq!(parse("<Mod2>a"), key(Keysym::a, ModifierType::empty()));
         assert_eq!(parse("<Mod3>a"), key(Keysym::a, ModifierType::MOD3_MASK));
-        assert_eq!(parse("<Mod4>a"), key(Keysym::a, ModifierType::MOD4_MASK));
+        assert_eq!(parse("<Mod4>a"), key(Keysym::a, ModifierType::SUPER_MASK));
         assert_eq!(parse("<Mod5>a"), key(Keysym::a, ModifierType::MOD5_MASK));
     }
 
@@ -391,5 +391,11 @@ mod tests {
     #[test]
     fn super_tab() {
         assert_eq!(parse("<Super>Tab"), key(Keysym::Tab, ModifierType::SUPER_MASK));
+    }
+
+    #[test]
+    fn mod4_and_super_normalize_to_same_key() {
+        assert_eq!(parse("<Mod4>a"), parse("<Super>a"));
+        assert_eq!(parse("<Mod2>a"), key(Keysym::a, ModifierType::empty()));
     }
 }

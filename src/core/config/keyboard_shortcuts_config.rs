@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::{collections::HashMap, fmt, str::FromStr};
+use std::{cell::RefCell, collections::HashMap, fmt, rc::Rc, str::FromStr};
 
 use anyhow::anyhow;
 use calloop::channel::{Channel, channel};
@@ -42,8 +42,9 @@ where
     pub fn new(provider_name: &str) -> (Channel<ShortcutChange<ActionType>>, Self) {
         let mut config = Self {
             provider: ShortcutsProvider::new(provider_name),
-            shortcuts: Default::default(),
+            shortcuts: HashMap::new(),
         };
+        let keys_by_property = Rc::new(RefCell::new(HashMap::new()));
 
         let parse_accelerator_and_action = |accelerator: &str, action_name: &str| {
             if let Some(key) = parse_accelerator(accelerator) {
@@ -61,6 +62,7 @@ where
             match parse_accelerator_and_action(shortcut.shortcut(), shortcut.command()) {
                 Ok((key, action)) => {
                     config.shortcuts.insert(key, action);
+                    keys_by_property.borrow_mut().insert(shortcut.property_name().to_owned(), key);
                 }
                 Err(err) => tracing::info!("{err}"),
             }
@@ -70,10 +72,12 @@ where
 
         config.provider.connect_shortcut_added({
             let tx = tx.clone();
+            let keys_by_property = Rc::clone(&keys_by_property);
             move |provider, name| {
                 if let Some(shortcut) = provider.shortcut(name) {
                     match parse_accelerator_and_action(shortcut.shortcut(), shortcut.command()) {
                         Ok((key, action)) => {
+                            keys_by_property.borrow_mut().insert(name.to_owned(), key);
                             let _ = tx.send(ShortcutChange::Added(key, action));
                         }
                         Err(err) => tracing::info!("{err}"),
@@ -82,9 +86,12 @@ where
             }
         });
 
-        config.provider.connect_shortcut_removed(move |_provider, name| {
-            if let Some(key) = parse_accelerator(name) {
-                let _ = tx.send(ShortcutChange::Removed(key));
+        config.provider.connect_shortcut_removed({
+            let keys_by_property = Rc::clone(&keys_by_property);
+            move |_provider, name| {
+                if let Some(key) = keys_by_property.borrow_mut().remove(name) {
+                    let _ = tx.send(ShortcutChange::Removed(key));
+                }
             }
         });
 

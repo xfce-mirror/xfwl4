@@ -41,7 +41,10 @@
 
 use smithay::{
     backend::input::{Switch, SwitchState},
-    input::tablet::{TabletSeatTrait, tool as tablet_tool},
+    input::{
+        keyboard::KeyboardSource,
+        tablet::{TabletSeatTrait, tool as tablet_tool},
+    },
     utils::SERIAL_COUNTER,
 };
 
@@ -78,6 +81,10 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
     }
 
     pub(super) fn on_device_removed(&mut self, caps: DeviceCapabilities) {
+        if caps.has_keyboard {
+            self.core.input_state.keyboard.stop_key_repeat();
+            self.teardown_source_keys(KeyboardSource::MAIN);
+        }
         if let Some(tablet_descriptor) = caps.tablet_descriptor {
             let tablet_seat = self.core.seat.tablet_seat();
             tablet_seat.remove_tablet(&tablet_descriptor);

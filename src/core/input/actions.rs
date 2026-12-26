@@ -47,18 +47,18 @@ use tracing::{error, info};
 use crate::{
     backend::Backend,
     core::{
-        config::{SwitchWorkspace, WmShortcutAction},
+        config::{CommandShortcut, SwitchWorkspace, WmShortcutAction},
         cycle::SwitchScope,
         focus::KeyboardFocusTarget,
         handlers::xfwl4_compositor_ui::ActionLocation,
-        input::KeyAction,
+        input::Binding,
         shell::{GrabTrigger, ResizeEdge},
         state::{Xfwl4Core, Xfwl4State},
     },
 };
 
 impl<BackendData: Backend> Xfwl4State<BackendData> {
-    pub(in crate::core) fn process_common_key_action(&mut self, action: KeyAction, serial: Serial) {
+    pub(in crate::core) fn process_common_key_action(&mut self, action: Binding, serial: Serial) {
         let focused_window = || {
             self.core.current_keyboard_focus().and_then(|focus| match focus {
                 KeyboardFocusTarget::Window(w) => self.core.workspace_manager.active_workspace().find_window(|elem| elem.0 == w),
@@ -67,18 +67,16 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
         };
 
         match action {
-            KeyAction::None => (),
-
-            KeyAction::Quit => {
+            Binding::Quit => {
                 info!("Quitting.");
                 self.shutdown();
             }
 
-            KeyAction::VtSwitch(num) => {
+            Binding::VtSwitch(num) => {
                 self.backend.switch_vt(num);
             }
 
-            KeyAction::Run(argv0, args) => {
+            Binding::Command(CommandShortcut { argv0, args }) => {
                 info!("Starting program: {}", argv0.display());
                 let activation_token = self.core.create_compositor_activation_token().to_owned();
                 if let Err(err) = self.spawn_subprocess(
@@ -91,7 +89,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::PopupMenu) => {
+            Binding::Wm(WmShortcutAction::PopupMenu) => {
                 if let Some(window) = focused_window() {
                     let seat = self.core.seat.clone();
                     let pointer_location = self.core.pointer.current_location().to_i32_round();
@@ -99,7 +97,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::CloseWindow) => {
+            Binding::Wm(WmShortcutAction::CloseWindow) => {
                 if let Some(window) = focused_window() {
                     self.close_window(&window);
                 } else if self.core.current_keyboard_focus().is_none() || self.core.focused_layer_surface_allows_logout() {
@@ -109,7 +107,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::MaximizeWindow(fill_mode)) => {
+            Binding::Wm(WmShortcutAction::MaximizeWindow(fill_mode)) => {
                 if let Some(window) = focused_window() {
                     if !window.maximized_with_fill(fill_mode) {
                         self.set_window_maximized(&window, fill_mode, None);
@@ -119,31 +117,31 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::FillWindow(fill_mode)) => {
+            Binding::Wm(WmShortcutAction::FillWindow(fill_mode)) => {
                 if let Some(window) = focused_window() {
                     self.fill_window(&window, fill_mode);
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::TileWindow(mode)) => {
+            Binding::Wm(WmShortcutAction::TileWindow(mode)) => {
                 if let Some(window) = focused_window() {
                     self.toggle_window_tiled(&window, mode);
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::ShadeWindow) => {
+            Binding::Wm(WmShortcutAction::ShadeWindow) => {
                 if let Some(window) = focused_window() {
                     self.set_window_shaded(&window, !window.shaded());
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::PinWindow) => {
+            Binding::Wm(WmShortcutAction::PinWindow) => {
                 if let Some(window) = focused_window() {
                     self.set_window_pinned(&window, !window.pinned());
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::ToggleFullscreen) => {
+            Binding::Wm(WmShortcutAction::ToggleFullscreen) => {
                 if let Some(window) = focused_window() {
                     let is_fullscreen = window.fullscreened();
                     if is_fullscreen {
@@ -154,27 +152,27 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::HideWindow) => {
+            Binding::Wm(WmShortcutAction::HideWindow) => {
                 if let Some(window) = focused_window() {
                     self.set_window_minimized(&window);
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::Move) => {
+            Binding::Wm(WmShortcutAction::Move) => {
                 if let Some(window) = focused_window() {
                     let seat = self.core.seat.clone();
                     self.start_window_move(window, seat, serial, GrabTrigger::Keyboard);
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::Resize) => {
+            Binding::Wm(WmShortcutAction::Resize) => {
                 if let Some(window) = focused_window() {
                     let seat = self.core.seat.clone();
                     self.start_window_resize(window, seat, serial, ResizeEdge::BOTTOM_RIGHT, GrabTrigger::Keyboard);
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::ToggleAbove) => {
+            Binding::Wm(WmShortcutAction::ToggleAbove) => {
                 if let Some(window) = focused_window() {
                     if window.always_on_top() {
                         self.set_window_normal_stacking(&window);
@@ -184,19 +182,19 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::LowerWindow) => {
+            Binding::Wm(WmShortcutAction::LowerWindow) => {
                 if let Some(window) = focused_window() {
                     self.lower_window(&window, serial, None);
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::RaiseWindow) => {
+            Binding::Wm(WmShortcutAction::RaiseWindow) => {
                 if let Some(window) = focused_window() {
                     self.raise_window(&window, serial, true);
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::RaiseLowerWindow) => {
+            Binding::Wm(WmShortcutAction::RaiseLowerWindow) => {
                 if let Some(window) = focused_window() {
                     let workspace = self.core.workspace_manager.active_workspace_mut();
                     let is_top = workspace.visible_windows().last().is_some_and(|last| last == &window);
@@ -208,7 +206,7 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Direction(direction))) => {
+            Binding::Wm(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Direction(direction))) => {
                 if let Some(index) = self
                     .core
                     .workspace_manager
@@ -217,52 +215,52 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                     self.set_active_workspace(index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Next)) => {
+            Binding::Wm(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Next)) => {
                 if let Some(index) = self.core.workspace_manager.next_workspace_index(self.core.config.wrap_cycle()) {
                     self.set_active_workspace(index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Previous)) => {
+            Binding::Wm(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Previous)) => {
                 if let Some(index) = self.core.workspace_manager.prev_workspace_index(self.core.config.wrap_cycle()) {
                     self.set_active_workspace(index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Number(num))) => self.toggle_active_workspace(num),
-            KeyAction::WmAction(WmShortcutAction::AddWorkspace) => self.append_workspace(),
-            KeyAction::WmAction(WmShortcutAction::AddAdjacentWorkspace) => {
+            Binding::Wm(WmShortcutAction::NavigateToWorkspace(SwitchWorkspace::Number(num))) => self.toggle_active_workspace(num),
+            Binding::Wm(WmShortcutAction::AddWorkspace) => self.append_workspace(),
+            Binding::Wm(WmShortcutAction::AddAdjacentWorkspace) => {
                 let cur_num = self.core.workspace_manager.active_workspace_index();
                 self.insert_workspace(cur_num + 1);
             }
-            KeyAction::WmAction(WmShortcutAction::DelWorkspace) => {
+            Binding::Wm(WmShortcutAction::DelWorkspace) => {
                 let n_workspaces = self.core.workspace_manager.workspaces().len() as u32;
                 self.remove_workspace(n_workspaces - 1);
             }
-            KeyAction::WmAction(WmShortcutAction::DelActiveWorkspace) => {
+            Binding::Wm(WmShortcutAction::DelActiveWorkspace) => {
                 let cur_num = self.core.workspace_manager.active_workspace_index();
                 self.remove_workspace(cur_num);
             }
-            KeyAction::WmAction(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Direction(direction))) => {
+            Binding::Wm(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Direction(direction))) => {
                 if let Some(window) = focused_window()
                     && let Some(new_index) = self.move_window_to_workspace_in_direction(&window, direction)
                 {
                     self.set_active_workspace(new_index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Previous)) => {
+            Binding::Wm(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Previous)) => {
                 if let Some(window) = focused_window()
                     && let Some(new_index) = self.move_window_to_previous_workspace(&window)
                 {
                     self.set_active_workspace(new_index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Next)) => {
+            Binding::Wm(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Next)) => {
                 if let Some(window) = focused_window()
                     && let Some(new_index) = self.move_window_to_next_workspace(&window)
                 {
                     self.set_active_workspace(new_index);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Number(num))) => {
+            Binding::Wm(WmShortcutAction::MoveWindowToWorkspace(SwitchWorkspace::Number(num))) => {
                 if let Some(window) = focused_window()
                     && self.move_window_to_workspace_index(&window, num)
                 {
@@ -270,29 +268,29 @@ impl<BackendData: Backend> Xfwl4State<BackendData> {
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::MoveWindowToMonitor(direction)) => {
+            Binding::Wm(WmShortcutAction::MoveWindowToMonitor(direction)) => {
                 if let Some(window) = focused_window() {
                     self.move_window_to_output_in_direction(&window, direction);
                 }
             }
 
-            KeyAction::WmAction(WmShortcutAction::CycleWindows) => self.create_tabwin(false),
-            KeyAction::WmAction(WmShortcutAction::CycleReverseWindows) => self.create_tabwin(true),
+            Binding::Wm(WmShortcutAction::CycleWindows) => self.create_tabwin(false),
+            Binding::Wm(WmShortcutAction::CycleReverseWindows) => self.create_tabwin(true),
 
-            KeyAction::WmAction(WmShortcutAction::ShowDesktop) => self.toggle_show_desktop(),
+            Binding::Wm(WmShortcutAction::ShowDesktop) => self.toggle_show_desktop(),
 
-            KeyAction::WmAction(WmShortcutAction::SwitchApplication) => {
+            Binding::Wm(WmShortcutAction::SwitchApplication) => {
                 if let Some(window) = focused_window() {
                     self.switch_to_window(&window, SwitchScope::DifferentApplication);
                 }
             }
-            KeyAction::WmAction(WmShortcutAction::SwitchWindow) => {
+            Binding::Wm(WmShortcutAction::SwitchWindow) => {
                 if let Some(window) = focused_window() {
                     self.switch_to_window(&window, SwitchScope::SameApplication);
                 }
             }
 
-            KeyAction::WmAction(
+            Binding::Wm(
                 WmShortcutAction::Cancel | WmShortcutAction::Up | WmShortcutAction::Down | WmShortcutAction::Left | WmShortcutAction::Right,
             ) => {
                 // I'm pretty sure we should never get here, as up/down/left/right/cancel are

@@ -151,7 +151,7 @@ fn install_companion_keyboard_resize_grab<BackendData: Backend + 'static>(
             focus: state.core.current_keyboard_focus(),
         });
         let grab = KeyboardResizeSurfaceGrab { start_data, state: shared };
-        keyboard.set_grab(state, grab, serial);
+        state.install_keyboard_grab(grab, serial);
     }
 }
 
@@ -199,7 +199,7 @@ fn install_companion_keyboard_move_grab<BackendData: Backend + 'static>(
             focus: state.core.current_keyboard_focus(),
         });
         let grab = KeyboardMoveSurfaceGrab { start_data, state: shared };
-        keyboard.set_grab(state, grab, serial);
+        state.install_keyboard_grab(grab, serial);
     }
 }
 
@@ -418,13 +418,17 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                                 finished: false,
                                 skip_next_pointer_motion: true,
                             }));
-                            self.core.grab_state.active_move_grab = Some(shared.clone().into());
-                            install_companion_pointer_move_grab(self, shared.clone(), serial);
-                            install_companion_touch_move_grab(self, &seat, shared.clone(), serial);
-                            let warp_target = moving::warp_pointer_to_window_center(self, &window, initial_window_location);
-                            shared.lock().unwrap().pointer_start_location = warp_target;
-                            let grab = KeyboardMoveSurfaceGrab { start_data, state: shared };
-                            keyboard.set_grab(self, grab, serial);
+                            let grab = KeyboardMoveSurfaceGrab {
+                                start_data,
+                                state: shared.clone(),
+                            };
+                            if self.install_keyboard_grab(grab, serial) {
+                                self.core.grab_state.active_move_grab = Some(shared.clone().into());
+                                install_companion_pointer_move_grab(self, shared.clone(), serial);
+                                install_companion_touch_move_grab(self, &seat, shared.clone(), serial);
+                                let warp_target = moving::warp_pointer_to_window_center(self, &window, initial_window_location);
+                                shared.lock().unwrap().pointer_start_location = warp_target;
+                            }
                         }
                     }
                 }
@@ -630,25 +634,26 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                                 finished: false,
                                 skip_next_pointer_motion: false,
                             }));
-                            install_companion_pointer_resize_grab(self, shared.clone(), serial);
-                            install_companion_touch_resize_grab(self, &seat, shared.clone(), serial);
                             let grab = KeyboardResizeSurfaceGrab {
                                 start_data,
                                 state: shared.clone(),
                             };
-                            keyboard.set_grab(self, grab, serial);
+                            if self.install_keyboard_grab(grab, serial) {
+                                install_companion_pointer_resize_grab(self, shared.clone(), serial);
+                                install_companion_touch_resize_grab(self, &seat, shared.clone(), serial);
 
-                            shared.lock().unwrap().skip_next_pointer_motion = true;
-                            let element_loc = self
-                                .core
-                                .workspace_manager
-                                .active_workspace()
-                                .window_location(&window)
-                                .unwrap_or_default();
-                            self.warp_pointer_to_resize_edge(&window, element_loc, edges);
-                            let mut state = shared.lock().unwrap();
-                            state.pointer_start_location = self.core.pointer.current_location();
-                            state.pointer_start_size = state.last_window_size;
+                                shared.lock().unwrap().skip_next_pointer_motion = true;
+                                let element_loc = self
+                                    .core
+                                    .workspace_manager
+                                    .active_workspace()
+                                    .window_location(&window)
+                                    .unwrap_or_default();
+                                self.warp_pointer_to_resize_edge(&window, element_loc, edges);
+                                let mut state = shared.lock().unwrap();
+                                state.pointer_start_location = self.core.pointer.current_location();
+                                state.pointer_start_size = state.last_window_size;
+                            }
                         }
                     }
                 }

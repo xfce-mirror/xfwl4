@@ -349,6 +349,7 @@ impl<BackendData: Backend + 'static> SessionLockHandler for Xfwl4State<BackendDa
             }
             self.core.grab_state.clear_active_popup_grab();
 
+            self.release_all_keys();
             self.update_focus_target(None, SERIAL_COUNTER.next_serial(), None);
             self.restore_configured_keymap();
 

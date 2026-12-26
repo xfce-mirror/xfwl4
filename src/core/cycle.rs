@@ -23,7 +23,7 @@ use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Point, Rectangle, Size},
 };
-use xkbcommon::xkb::{Keycode, Keysym};
+use xkbcommon::xkb::Keycode;
 
 use crate::{
     backend::Backend,
@@ -71,7 +71,7 @@ pub(in crate::core) struct CyclingState {
     window_icon_size: Option<u32>,
 
     tabwin_window: Option<WindowElement>,
-    pending_cycle_key: Option<(Keysym, Keycode)>,
+    pending_cycle_key: Option<Keycode>,
 }
 
 bitflags::bitflags! {
@@ -136,15 +136,15 @@ impl CyclingState {
         self.window_icon_size = icon_size;
     }
 
-    pub fn set_pending_cycle_key(&mut self, keysym: Keysym, keycode: Keycode) {
-        self.pending_cycle_key = Some((keysym, keycode));
+    pub fn set_pending_cycle_key(&mut self, keycode: Keycode) {
+        self.pending_cycle_key = Some(keycode);
     }
 
     pub fn is_tabwin_window(&self, window: &WindowElement) -> bool {
         self.tabwin_window.as_ref().is_some_and(|tabwin_window| tabwin_window == window)
     }
 
-    pub fn take_pending_cycle_key(&mut self) -> Option<(Keysym, Keycode)> {
+    pub fn take_pending_cycle_key(&mut self) -> Option<Keycode> {
         self.pending_cycle_key.take()
     }
 

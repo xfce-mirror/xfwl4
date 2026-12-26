@@ -23,7 +23,7 @@ use smithay::{
     desktop::WindowSurface,
     input::{
         Seat, SeatHandler,
-        keyboard::{GrabStartData as KeyboardGrabStartData, KeyboardGrab, KeyboardInnerHandle, ModifiersState},
+        keyboard::{GrabStartData as KeyboardGrabStartData, KeyboardGrab, KeyboardInnerHandle, KeysymHandle, ModifiersState},
         pointer::{
             AxisFrame, ButtonEvent, Focus, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent, GesturePinchEndEvent,
             GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent,
@@ -41,6 +41,7 @@ use crate::{
         config::WmShortcutAction,
         cycle::{CyclingPhase, TabwinGrab},
         focus::PointerFocusTarget,
+        input::{KeyContext, KeyContextState, current_keyboard_modifier_and_layout, key_context_from_handle},
         shell::{WindowElement, grabs::common::keysyms_for_keycode},
         state::Xfwl4State,
         util::ScrollAccumulator,
@@ -65,17 +66,15 @@ struct TabwinTouchGrab<BackendData: Backend + 'static> {
 struct TabwinKeyboardGrab<BackendData: Backend + 'static> {
     start_data: KeyboardGrabStartData<Xfwl4State<BackendData>>,
     buffered_keystrokes: Vec<Keystroke>,
+    previous: KeyContextState,
 }
 
 struct Keystroke {
-    keycode: Keycode,
     state: KeyState,
     time: InputTime,
     serial: Serial,
-    keysym: Keysym,
-    raw_keysym: Option<Keysym>,
-    modifier_mask: ModifierType,
     mods_changed: bool,
+    context: KeyContext,
 }
 
 impl<BackendData: Backend + 'static> PointerGrab<Xfwl4State<BackendData>> for TabwinPointerGrab<BackendData> {
@@ -414,20 +413,28 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
         serial: Serial,
         time: InputTime,
     ) {
-        let (modifier_mask, keysym, raw_keysym) = keysyms_for_keycode(handle, keycode);
+        let previous = self.previous;
+        let modifiers_after = handle.modifier_state();
+        let pressed_keys = data.core.input_state.keyboard.pressed_keys();
+        let xkb = handle.xkb();
+        let keysym_handle = KeysymHandle::new(&xkb, keycode);
+        let context = key_context_from_handle(&keysym_handle, keycode, previous, modifiers_after, pressed_keys);
+        self.previous = KeyContextState {
+            raw_modifier_mask: context.raw_modifier_mask_after,
+            active_layout: context.active_layout_after,
+            modifiers: context.modifiers_after,
+        };
 
         if data.core.cycling_state.cycling_phase() == CyclingPhase::Finishing {
             self.buffered_keystrokes.push(Keystroke {
                 state,
-                keycode,
                 time,
                 serial,
-                keysym,
-                raw_keysym,
-                modifier_mask,
                 mods_changed: modifiers.is_some(),
+                context,
             });
         } else if state == KeyState::Pressed {
+            let (modifier_mask, keysym, raw_keysym) = keysyms_for_keycode(handle, keycode);
             self.navigate(data, handle, modifier_mask, keysym, raw_keysym, serial);
         } else {
             let next_key = data.core.input_state.keyboard.wm_shortcut_key_for(WmShortcutAction::CycleWindows);
@@ -439,7 +446,7 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
             let next_prev_modifiers =
                 next_key.map_or(ModifierType::empty(), |key| key.modifiers) | prev_key.map_or(ModifierType::empty(), |key| key.modifiers);
 
-            let dismiss = (modifier_mask & !next_prev_modifiers) == modifier_mask;
+            let dismiss = (context.mask_after & !next_prev_modifiers) == context.mask_after;
             if dismiss {
                 data.finish_cycling(CloseReason::Committed);
             }
@@ -463,32 +470,45 @@ impl<BackendData: Backend + 'static> KeyboardGrab<Xfwl4State<BackendData>> for T
     fn unset(&mut self, data: &mut Xfwl4State<BackendData>) {
         data.core.cycling_state.set_grab_active(TabwinGrab::Keyboard, false);
         data.clear_tabwin_grabs();
-        data.resend_keyboard_modifiers();
 
-        if !self.buffered_keystrokes.is_empty() {
+        if self.buffered_keystrokes.is_empty() {
+            data.resend_keyboard_modifiers();
+        } else {
             let buffered_keystrokes = std::mem::take(&mut self.buffered_keystrokes);
-            data.core.loop_handle.insert_idle(|data| {
-                let scope = data.core.current_shortcut_scope();
-
-                for Keystroke {
-                    keycode,
-                    state,
-                    time,
-                    serial,
-                    keysym,
-                    raw_keysym,
-                    modifier_mask,
-                    mods_changed,
-                } in buffered_keystrokes
-                {
-                    if let Some(action) = data
-                        .core
-                        .resolve_key_action(state, keycode, keysym, raw_keysym, modifier_mask, scope)
+            data.core.loop_handle.insert_idle(move |data| {
+                if !data.core.session_is_locked() {
+                    for Keystroke {
+                        state,
+                        time,
+                        serial,
+                        mods_changed,
+                        context,
+                    } in buffered_keystrokes
                     {
-                        data.process_common_key_action(action, serial);
-                    } else if let Some(keyboard) = data.core.seat.get_keyboard() {
-                        keyboard.input_forward(data, keycode, state, serial, time, mods_changed);
+                        let modifiers_before = context.modifiers_before;
+                        let modifiers_after = context.modifiers_after;
+                        tracing::trace!(?modifiers_before, ?modifiers_after, "Replaying buffered tabwin keystroke");
+                        let scope = data.core.current_shortcut_scope();
+                        let resolution = data.core.resolve_key_action(state, &context, scope);
+                        if resolution.forward {
+                            if let Some(keyboard) = data.core.seat.get_keyboard() {
+                                keyboard.input_forward(data, context.keycode, state, serial, time, mods_changed);
+                                data.core
+                                    .input_state
+                                    .keyboard
+                                    .drive_key_repeat(&keyboard, context.keycode, state, time);
+                            }
+                        } else if let Some(keyboard) = data.core.seat.get_keyboard() {
+                            data.core
+                                .input_state
+                                .keyboard
+                                .drive_key_repeat(&keyboard, context.keycode, KeyState::Released, time);
+                        }
+                        if let Some(action) = resolution.action {
+                            data.process_common_key_action(action, serial);
+                        }
                     }
+                    data.resend_keyboard_modifiers();
                 }
             });
         }
@@ -504,22 +524,28 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         if !self.core.cycling_state.grab_active(TabwinGrab::Keyboard)
             && let Some(keyboard) = seat.get_keyboard()
         {
+            let (raw_modifier_mask, active_layout) = current_keyboard_modifier_and_layout(&keyboard, self);
             let grab = TabwinKeyboardGrab {
                 start_data: keyboard.grab_start_data().unwrap_or_else(|| KeyboardGrabStartData { focus: None }),
                 buffered_keystrokes: Vec::new(),
+                previous: KeyContextState {
+                    raw_modifier_mask,
+                    active_layout,
+                    modifiers: keyboard.modifier_state(),
+                },
             };
 
-            if let Some((keysym, keycode)) = self.core.cycling_state.take_pending_cycle_key() {
-                self.core.input_state.keyboard.unsuppress_key(keysym);
-                let time = self.core.now_input();
-                self.core
-                    .input_state
-                    .keyboard
-                    .drive_key_repeat(&keyboard, keycode, KeyState::Pressed, time);
+            if self.install_keyboard_grab(grab, SERIAL_COUNTER.next_serial()) {
+                if let Some(keycode) = self.core.cycling_state.take_pending_cycle_key() {
+                    self.core.input_state.keyboard.forget_held_key(keycode);
+                    let time = self.core.now_input();
+                    self.core
+                        .input_state
+                        .keyboard
+                        .drive_key_repeat(&keyboard, keycode, KeyState::Pressed, time);
+                }
+                self.core.cycling_state.set_grab_active(TabwinGrab::Keyboard, true);
             }
-
-            keyboard.set_grab(self, grab, SERIAL_COUNTER.next_serial());
-            self.core.cycling_state.set_grab_active(TabwinGrab::Keyboard, true);
         }
     }
 
