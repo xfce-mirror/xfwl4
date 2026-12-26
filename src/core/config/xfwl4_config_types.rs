@@ -160,7 +160,6 @@ pub enum EasyClickKey {
     Shift,
     Super,
     Mod1,
-    Mod2,
     Mod3,
     Mod4,
     Mod5,
@@ -177,7 +176,6 @@ impl EasyClickKey {
             Self::Shift => ModifierMask::SHIFT,
             Self::Super => ModifierMask::SUPER,
             Self::Mod1 => ModifierMask::MOD1,
-            Self::Mod2 => ModifierMask::MOD2,
             Self::Mod3 => ModifierMask::MOD3,
             Self::Mod4 => ModifierMask::SUPER,
             Self::Mod5 => ModifierMask::MOD5,
@@ -198,7 +196,6 @@ impl FromStr for EasyClickKey {
             "Shift" => Ok(Self::Shift),
             "Super" => Ok(Self::Super),
             "Mod1" => Ok(Self::Mod1),
-            "Mod2" => Ok(Self::Mod2),
             "Mod3" => Ok(Self::Mod3),
             "Mod4" => Ok(Self::Mod4),
             "Mod5" => Ok(Self::Mod5),
@@ -271,7 +268,7 @@ impl FromStr for TitleShadow {
 
 #[cfg(test)]
 mod test {
-    use super::{TitlebarButton, TitlebarButtonLayout};
+    use super::{EasyClickKey, TitlebarButton, TitlebarButtonLayout};
 
     #[test]
     pub fn test_titlebar_button_layouts() {
@@ -298,5 +295,10 @@ mod test {
         for (value, start, end) in cases {
             assert_eq!(value.parse::<TitlebarButtonLayout>().unwrap(), TitlebarButtonLayout { start, end });
         }
+    }
+
+    #[test]
+    fn easy_click_key_rejects_mod2() {
+        assert!("Mod2".parse::<EasyClickKey>().is_err());
     }
 }
