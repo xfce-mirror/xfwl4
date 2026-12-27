@@ -35,7 +35,6 @@ use crate::{
     },
 };
 
-mod color_ops;
 mod compositor_ui_protocol;
 mod dialog;
 mod gtk_settings;

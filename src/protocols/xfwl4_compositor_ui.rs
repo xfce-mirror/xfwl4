@@ -18,7 +18,6 @@
 use std::{collections::HashMap, os::fd::AsFd};
 
 use anyhow::anyhow;
-use gtk::gdk;
 use indexmap::IndexMap;
 use smithay::{
     reexports::wayland_server::{
@@ -40,7 +39,10 @@ use crate::{
             xfwl4_ui_window_menu_v1::{ActionType, Direction, StackingState, Xfwl4UiWindowMenuV1},
         },
     },
-    util::icon::{Argb32Pixels, FALLBACK_ICON_NAME, Icon},
+    util::{
+        color::Rgba32F,
+        icon::{Argb32Pixels, FALLBACK_ICON_NAME, Icon},
+    },
 };
 
 const PROTO_VERSION: u32 = proto::__interfaces::XFWL4_UI_MANAGER_V1_INTERFACE.version;
@@ -49,7 +51,7 @@ pub struct CompositorUiState {
     dh: DisplayHandle,
     _global: GlobalId,
     manager_instance: Option<Xfwl4UiManagerV1>,
-    accumulated_theme_colors: HashMap<String, gtk::gdk::RGBA>,
+    accumulated_theme_colors: HashMap<String, Rgba32F>,
     tabwin: Option<Tabwin>,
     window_menu: Option<WindowMenu>,
 
@@ -130,7 +132,7 @@ struct Dialog {
 pub trait CompositorUiHandler: 'static {
     fn compositor_ui_state(&mut self) -> &mut CompositorUiState;
 
-    fn theme_colors(&mut self, theme_colors: HashMap<String, gtk::gdk::RGBA>);
+    fn theme_colors(&mut self, theme_colors: HashMap<String, Rgba32F>);
 
     fn tabwin_image_sizes(&mut self, preview_icon_size: Option<u32>, window_icon_size: u32);
     fn tabwin_selected(&mut self, selected_window_id: u32);
@@ -486,7 +488,7 @@ impl<D: CompositorUiHandler> Dispatch2<Xfwl4UiManagerV1, D> for GlobalData {
                 state
                     .compositor_ui_state()
                     .accumulated_theme_colors
-                    .insert(name, gdk::RGBA::new(red, green, blue, alpha));
+                    .insert(name, Rgba32F::from_f64(red, green, blue, alpha));
             }
             Request::ThemeColorsDone => {
                 let theme_colors = std::mem::take(&mut state.compositor_ui_state().accumulated_theme_colors);

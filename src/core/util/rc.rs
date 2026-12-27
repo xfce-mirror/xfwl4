@@ -25,7 +25,8 @@ use std::{
 };
 
 use anyhow::{Context, anyhow};
-use gtk::gdk;
+
+use crate::util::color::Rgba32F;
 
 #[derive(Debug, Clone, Copy)]
 pub enum RcValueType {
@@ -194,14 +195,9 @@ impl RcSetting {
         }
     }
 
-    pub fn as_color_resolved(&self, color_names: &HashMap<String, gdk::RGBA>) -> Option<gdk::RGBA> {
+    pub fn as_color_resolved(&self, color_names: &HashMap<String, Rgba32F>) -> Option<Rgba32F> {
         match &self.value {
-            Some(RcValue::Color(RcColor::Rgba { red, green, blue, alpha })) => Some(gdk::RGBA::new(
-                (*red as f64 / 255.).clamp(0., 1.),
-                (*green as f64 / 255.).clamp(0., 1.),
-                (*blue as f64 / 255.).clamp(0., 1.),
-                (*alpha as f64 / 255.).clamp(0., 1.),
-            )),
+            Some(RcValue::Color(RcColor::Rgba { red, green, blue, alpha })) => Some(Rgba32F::from_u8(*red, *green, *blue, *alpha)),
             Some(RcValue::Color(RcColor::Named(color_name))) => color_names.get(color_name.as_str()).cloned(),
             _ => color_names.get(self.name).cloned(),
         }

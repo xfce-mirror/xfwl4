@@ -22,7 +22,7 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Color32F, ImportMem, Renderer, Texture,
+            ImportMem, Renderer, Texture,
             element::{Id, Kind, texture::TextureRenderElement},
             gles::{GlesRenderer, GlesTexture},
         },
@@ -32,17 +32,20 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Scale, Size, Transform},
 };
 
-use crate::core::{
-    config::Xfwl4Config,
-    focus::{KeyboardFocusTarget, PointerFocusTarget},
-    util::SeatFocusExt,
+use crate::{
+    core::{
+        config::Xfwl4Config,
+        focus::{KeyboardFocusTarget, PointerFocusTarget},
+        util::SeatFocusExt,
+    },
+    util::color::Rgba32F,
 };
 
 const OUTLINE_WIDTH: f64 = 2.;
 
 pub struct Wireframe {
     owner: Option<Client>,
-    color: Color32F,
+    color: Rgba32F,
     geometry: Rectangle<i32, Logical>,
     texture: Option<GlesTexture>,
     texture_id: Id,
@@ -51,10 +54,7 @@ pub struct Wireframe {
 
 impl Wireframe {
     pub fn new(owner: Option<Client>, geometry: Rectangle<i32, Logical>, config: &Xfwl4Config, render_dirty: Rc<Cell<bool>>) -> Self {
-        let color = config
-            .active_color_1()
-            .map(|color| Color32F::new(color.red() as f32, color.green() as f32, color.blue() as f32, color.alpha() as f32))
-            .unwrap_or_else(|| Color32F::new(0.3, 0.3, 0.3, 1.));
+        let color = config.active_color_1().unwrap_or_else(|| Rgba32F::new(0.3, 0.3, 0.3, 1.));
         Self {
             owner,
             color,
@@ -138,11 +138,13 @@ impl Wireframe {
             cr.set_line_width(OUTLINE_WIDTH);
             cr.set_line_join(cairo::LineJoin::Miter);
 
+            let (r, g, b, _) = self.color.as_f64();
+
             cr.set_operator(cairo::Operator::Source);
-            cr.set_source_rgba(self.color.r() as f64, self.color.g() as f64, self.color.b() as f64, 0.5);
+            cr.set_source_rgba(r, g, b, 0.5);
             cr.paint().inspect_err(|err| tracing::warn!("cairo_paint failed: {err}")).ok()?;
 
-            cr.set_source_rgba(self.color.r() as f64, self.color.g() as f64, self.color.b() as f64, 1.);
+            cr.set_source_rgba(r, g, b, 1.);
             cr.rectangle(
                 (OUTLINE_WIDTH / 2.).floor(),
                 (OUTLINE_WIDTH / 2.).floor(),

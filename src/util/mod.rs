@@ -16,6 +16,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 pub(crate) mod cairo_ext;
+pub(crate) mod color;
 pub(crate) mod gdk_pixbuf_ext;
 pub(crate) mod icon;
 pub(crate) mod icon_theme;

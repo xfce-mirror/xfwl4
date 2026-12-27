@@ -24,7 +24,7 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Color32F, ImportMem, Renderer, Texture,
+            ImportMem, Renderer, Texture,
             element::{
                 Kind,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
@@ -35,7 +35,7 @@ use smithay::{
     utils::{Buffer, Logical, Point, Size, Transform},
 };
 
-use crate::{backend::AsGlesRenderer, core::config::Xfwl4Config};
+use crate::{backend::AsGlesRenderer, core::config::Xfwl4Config, util::color::Rgba32F};
 
 const CIRCLE_RADIUS: i32 = 250;
 const CIRCLE_SIZE: i32 = CIRCLE_RADIUS * 2;
@@ -46,11 +46,8 @@ pub struct FindPointerOverlay {
 }
 
 impl FindPointerOverlay {
-    pub fn theme_color(config: &Xfwl4Config) -> Color32F {
-        config
-            .active_color_1()
-            .map(|color| Color32F::new(color.red() as f32, color.green() as f32, color.blue() as f32, color.alpha() as f32))
-            .unwrap_or_else(|| Color32F::new(1., 0., 0., 1.))
+    pub fn theme_color(config: &Xfwl4Config) -> Rgba32F {
+        config.active_color_1().unwrap_or_else(|| Rgba32F::new(1., 0., 0., 1.))
     }
 
     pub fn new() -> Self {
@@ -63,7 +60,7 @@ impl FindPointerOverlay {
     pub fn render_element<R>(
         &mut self,
         renderer: &mut R,
-        color: Color32F,
+        color: Rgba32F,
         output: &Output,
         pointer_location: Point<f64, Logical>,
     ) -> Option<MemoryRenderBufferRenderElement<R>>
@@ -108,7 +105,7 @@ impl FindPointerOverlay {
         self.finished
     }
 
-    fn draw_buffer(&self, color: Color32F, scale: i32) -> anyhow::Result<MemoryRenderBuffer> {
+    fn draw_buffer(&self, color: Rgba32F, scale: i32) -> anyhow::Result<MemoryRenderBuffer> {
         let buffer_size = CIRCLE_SIZE * scale;
         let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, buffer_size, buffer_size)?;
         surface.set_device_scale(scale as f64, scale as f64);
@@ -132,7 +129,7 @@ impl FindPointerOverlay {
             1
         };
 
-        let (r, g, b) = (color.r() as f64, color.g() as f64, color.b() as f64);
+        let (r, g, b, _) = color.as_f64();
 
         cr.arc(0., 0., self.draw_pos_degrees, 0., 2. * std::f64::consts::PI);
         cr.set_source_rgba(r, g, b, 0.5);

@@ -22,13 +22,16 @@ use gtk::{
     prelude::{GtkWindowExt, StyleContextExt, WidgetExt},
 };
 
-use crate::ui::{color_ops::Hlsa, util::ffi_cstr_to_str};
+use crate::{
+    ui::util::ffi_cstr_to_str,
+    util::color::{Hlsa32F, Rgba32F},
+};
 
 const GTK_STYLE_PROPERTY_COLOR: &str = ffi_cstr_to_str(gtk::ffi::GTK_STYLE_PROPERTY_COLOR);
 const GTK_STYLE_PROPERTY_BACKGROUND_COLOR: &str = ffi_cstr_to_str(gtk::ffi::GTK_STYLE_PROPERTY_BACKGROUND_COLOR);
 
-const LIGHTNESS_MULT: f64 = 1.3;
-const DARKNESS_MULT: f64 = 0.7;
+const LIGHTNESS_MULT: f32 = 1.3;
+const DARKNESS_MULT: f32 = 0.7;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum StyleName {
@@ -71,7 +74,7 @@ impl StyleState {
     }
 }
 
-pub fn fetch_theme_colors() -> HashMap<String, gdk::RGBA> {
+pub fn fetch_theme_colors() -> HashMap<String, Rgba32F> {
     const COLOR_NAMES: &[(&str, StyleName, StyleState)] = &[
         ("active_text_color", StyleName::Fg, StyleState::Selected),
         ("inactive_text_color", StyleName::Fg, StyleState::Insensitive),
@@ -112,17 +115,18 @@ pub fn fetch_theme_colors() -> HashMap<String, gdk::RGBA> {
             value
                 .get::<gdk::RGBA>()
                 .ok()
+                .map(|rgba| Rgba32F::from_f64(rgba.red(), rgba.green(), rgba.blue(), rgba.alpha()))
                 .map(|rgba| match name {
-                    StyleName::Light => gdk::RGBA::from(Hlsa::from(rgba).shade(LIGHTNESS_MULT)),
-                    StyleName::Dark => gdk::RGBA::from(Hlsa::from(rgba).shade(DARKNESS_MULT)),
+                    StyleName::Light => Rgba32F::from(Hlsa32F::from(rgba).shade(LIGHTNESS_MULT)),
+                    StyleName::Dark => Rgba32F::from(Hlsa32F::from(rgba).shade(DARKNESS_MULT)),
                     StyleName::Mid => {
-                        let light = gdk::RGBA::from(Hlsa::from(rgba).shade(LIGHTNESS_MULT));
-                        let dark = gdk::RGBA::from(Hlsa::from(rgba).shade(DARKNESS_MULT));
-                        gdk::RGBA::new(
-                            (light.red() + dark.red()) / 2.,
-                            (light.green() + dark.green()) / 2.,
-                            (light.blue() + dark.blue()) / 2.,
-                            light.alpha(),
+                        let light = Rgba32F::from(Hlsa32F::from(rgba).shade(LIGHTNESS_MULT));
+                        let dark = Rgba32F::from(Hlsa32F::from(rgba).shade(DARKNESS_MULT));
+                        Rgba32F::new(
+                            (light.red + dark.red) / 2.,
+                            (light.green + dark.green) / 2.,
+                            (light.blue + dark.blue) / 2.,
+                            light.alpha,
                         )
                     }
                     StyleName::Fg | StyleName::Bg => rgba,

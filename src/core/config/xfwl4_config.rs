@@ -25,7 +25,6 @@ use std::{
 };
 
 use anyhow::{Context, anyhow};
-use gtk::gdk;
 use smithay::reexports::calloop::{
     LoopHandle,
     channel::{self, Channel, Sender},
@@ -49,6 +48,7 @@ use crate::{
         },
     },
     ui::tabwin::TabwinMode,
+    util::color::Rgba32F,
 };
 
 #[derive(Debug)]
@@ -56,7 +56,7 @@ struct Xfwl4ConfigInner {
     channel: xfconf::Channel,
     ext_notifier: Sender<String>,
     settings: HashMap<String, RcSetting>,
-    color_names: HashMap<String, gdk::RGBA>,
+    color_names: HashMap<String, Rgba32F>,
     resolved_theme_colors: HashMap<String, [u16; 4]>,
     activate_action: ActivateAction,
     button_layout: TitlebarButtonLayout,
@@ -149,19 +149,21 @@ impl Xfwl4ConfigInner {
     }
 
     fn rebuild_resolved_theme_colors(&mut self) {
-        let to_u16 = |c: f64| (c.clamp(0.0, 1.0) * u16::MAX as f64).round() as u16;
         // xfwm4's xpm parser stores colors as either fully opaque or fully
         // transparent (the latter only for "None"), so symbolically substituted
         // colors are always opaque regardless of the source alpha.
-        let rgba_to_u16 = |rgba: gdk::RGBA| -> [u16; 4] { [to_u16(rgba.red()), to_u16(rgba.green()), to_u16(rgba.blue()), u16::MAX] };
         let mut resolved: HashMap<String, [u16; 4]> = self
             .color_names
             .iter()
-            .map(|(name, rgba)| (name.to_ascii_lowercase(), rgba_to_u16(*rgba)))
+            .map(|(name, rgba)| {
+                let (r, g, b, _) = rgba.as_u16();
+                (name.to_ascii_lowercase(), [r, g, b, u16::MAX])
+            })
             .collect();
         for (name, setting) in &self.settings {
             if let Some(rgba) = setting.as_color_resolved(&self.color_names) {
-                resolved.insert(name.to_ascii_lowercase(), rgba_to_u16(rgba));
+                let (r, g, b, _) = rgba.as_u16();
+                resolved.insert(name.to_ascii_lowercase(), [r, g, b, u16::MAX]);
             }
         }
         self.resolved_theme_colors = resolved;
@@ -340,7 +342,7 @@ impl Xfwl4Config {
         Ok((config, ext_notifier_rx))
     }
 
-    pub(in crate::core) fn update_color_names(&self, color_names: HashMap<String, gdk::RGBA>) -> bool {
+    pub(in crate::core) fn update_color_names(&self, color_names: HashMap<String, Rgba32F>) -> bool {
         let mut inner = self.inner.borrow_mut();
         if inner.color_names != color_names {
             inner.color_names = color_names;
@@ -355,7 +357,7 @@ impl Xfwl4Config {
         Ref::map(self.inner.borrow(), |inner| &inner.resolved_theme_colors)
     }
 
-    pub fn active_border_color(&self) -> Option<gdk::RGBA> {
+    pub fn active_border_color(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -363,7 +365,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_color_1(&self) -> Option<gdk::RGBA> {
+    pub fn active_color_1(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -371,7 +373,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_color_2(&self) -> Option<gdk::RGBA> {
+    pub fn active_color_2(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -379,7 +381,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_hilight_1(&self) -> Option<gdk::RGBA> {
+    pub fn active_hilight_1(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -387,7 +389,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_hilight_2(&self) -> Option<gdk::RGBA> {
+    pub fn active_hilight_2(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -395,7 +397,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_mid_1(&self) -> Option<gdk::RGBA> {
+    pub fn active_mid_1(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -403,7 +405,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_mid_2(&self) -> Option<gdk::RGBA> {
+    pub fn active_mid_2(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -411,7 +413,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_shadow_1(&self) -> Option<gdk::RGBA> {
+    pub fn active_shadow_1(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -419,7 +421,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_shadow_2(&self) -> Option<gdk::RGBA> {
+    pub fn active_shadow_2(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -427,7 +429,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_text_color(&self) -> Option<gdk::RGBA> {
+    pub fn active_text_color(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -435,7 +437,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_text_color_2(&self) -> Option<gdk::RGBA> {
+    pub fn active_text_color_2(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -443,7 +445,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn active_text_shadow_color(&self) -> Option<gdk::RGBA> {
+    pub fn active_text_shadow_color(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -687,7 +689,7 @@ impl Xfwl4Config {
             .unwrap_or(100)
     }
 
-    pub fn inactive_border_color(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_border_color(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -695,7 +697,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_color_1(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_color_1(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -703,7 +705,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_color_2(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_color_2(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -711,7 +713,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_hilight_1(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_hilight_1(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -719,7 +721,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_hilight_2(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_hilight_2(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -727,7 +729,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_mid_1(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_mid_1(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -735,7 +737,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_mid_2(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_mid_2(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -743,7 +745,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_shadow_1(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_shadow_1(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -751,7 +753,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_shadow_2(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_shadow_2(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -759,7 +761,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_text_color(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_text_color(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -767,7 +769,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_text_color_2(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_text_color_2(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings
@@ -775,7 +777,7 @@ impl Xfwl4Config {
             .and_then(|s| s.as_color_resolved(&inner.color_names))
     }
 
-    pub fn inactive_text_shadow_color(&self) -> Option<gdk::RGBA> {
+    pub fn inactive_text_shadow_color(&self) -> Option<Rgba32F> {
         let inner = self.inner.borrow();
         inner
             .settings

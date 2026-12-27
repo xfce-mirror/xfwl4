@@ -51,7 +51,8 @@ pub fn init_notifiers(state: Rc<RefCell<UiProcessState>>) -> Vec<SignalHandlerId
                 tracing::debug!("sending {} theme colors to the main process", theme_colors.len());
                 if !theme_colors.is_empty() {
                     for (name, color) in theme_colors {
-                        manager.theme_color(name, color.red(), color.green(), color.blue(), color.alpha());
+                        let (r, g, b, a) = color.as_f64();
+                        manager.theme_color(name, r, g, b, a);
                     }
                     manager.theme_colors_done();
                 }

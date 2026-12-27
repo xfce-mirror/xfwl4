@@ -42,7 +42,7 @@ use crate::{
             xfwl4_ui_window_menu_v1::{ActionType, Direction as WindowMenuDirection, StackingState},
         },
     },
-    util::OutputExt,
+    util::{OutputExt, color::Rgba32F},
 };
 
 pub struct WindowMenuState<BackendData: Backend + 'static> {
@@ -109,7 +109,7 @@ impl<BackendData: Backend + 'static> CompositorUiHandler for Xfwl4State<BackendD
         &mut self.core.compositor_ui_state
     }
 
-    fn theme_colors(&mut self, theme_colors: HashMap<String, gtk::gdk::RGBA>) {
+    fn theme_colors(&mut self, theme_colors: HashMap<String, Rgba32F>) {
         self.core.config.update_color_names(theme_colors);
         if let Err(err) = self.load_decoration_theme() {
             tracing::warn!("Failed to reload decoration theme after theme color change: {err}");

@@ -17,7 +17,6 @@
 
 use gtk::{
     cairo,
-    gdk::prelude::GdkContextExt,
     pango::{self, prelude::FontMapExt},
 };
 use smithay::{
@@ -304,7 +303,8 @@ pub(in crate::core) fn render_title_text_pixels(
             };
 
             if let Some(rgba) = title_shadow_color {
-                GdkContextExt::set_source_rgba(&cr, &rgba);
+                let (r, g, b, a) = rgba.as_f64();
+                cr.set_source_rgba(r, g, b, a);
 
                 if title_shadow == TitleShadow::Under {
                     cr.translate(1., 1.);
@@ -331,7 +331,8 @@ pub(in crate::core) fn render_title_text_pixels(
         };
 
         if let Some(rgba) = title_color {
-            GdkContextExt::set_source_rgba(&cr, &rgba);
+            let (r, g, b, a) = rgba.as_f64();
+            cr.set_source_rgba(r, g, b, a);
             pangocairo::functions::show_layout(&cr, &layout);
         }
 

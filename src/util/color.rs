@@ -15,18 +15,56 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use gtk::gdk;
-
+/// A color, straight alpha
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Hlsa {
-    hue: f64,
-    lightness: f64,
-    saturation: f64,
-    alpha: f64,
+pub struct Rgba32F {
+    pub red: f32,
+    pub green: f32,
+    pub blue: f32,
+    pub alpha: f32,
 }
 
-impl Hlsa {
-    pub fn shade(&self, multiplier: f64) -> Self {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hlsa32F {
+    pub hue: f32,
+    pub lightness: f32,
+    pub saturation: f32,
+    pub alpha: f32,
+}
+
+impl Rgba32F {
+    #[inline]
+    pub const fn new(red: f32, green: f32, blue: f32, alpha: f32) -> Self {
+        Self { red, green, blue, alpha }
+    }
+
+    #[inline]
+    pub const fn from_f64(red: f64, green: f64, blue: f64, alpha: f64) -> Self {
+        Self::new(red as f32, green as f32, blue as f32, alpha as f32)
+    }
+
+    #[inline]
+    pub const fn from_u8(red: u8, green: u8, blue: u8, alpha: u8) -> Self {
+        Self::new(red as f32 / 255., green as f32 / 255., blue as f32 / 255., alpha as f32 / 255.)
+    }
+
+    #[inline]
+    pub const fn as_u16(&self) -> (u16, u16, u16, u16) {
+        #[inline]
+        const fn to_u16(c: f32) -> u16 {
+            (c.clamp(0., 1.) * u16::MAX as f32).round() as u16
+        }
+        (to_u16(self.red), to_u16(self.green), to_u16(self.blue), to_u16(self.alpha))
+    }
+
+    #[inline]
+    pub const fn as_f64(&self) -> (f64, f64, f64, f64) {
+        (self.red as f64, self.green as f64, self.blue as f64, self.alpha as f64)
+    }
+}
+
+impl Hlsa32F {
+    pub fn shade(&self, multiplier: f32) -> Self {
         Self {
             hue: self.hue,
             lightness: (self.lightness * multiplier).clamp(0., 1.),
@@ -36,10 +74,10 @@ impl Hlsa {
     }
 }
 
-impl From<gdk::RGBA> for Hlsa {
-    fn from(value: gdk::RGBA) -> Self {
-        let max = value.red().max(value.green()).max(value.blue());
-        let min = value.red().min(value.green()).min(value.blue());
+impl From<Rgba32F> for Hlsa32F {
+    fn from(value: Rgba32F) -> Self {
+        let max = value.red.max(value.green).max(value.blue);
+        let min = value.red.min(value.green).min(value.blue);
 
         let lightness = (max + min) / 2.;
 
@@ -56,12 +94,12 @@ impl From<gdk::RGBA> for Hlsa {
         let hue = if max != min {
             let delta = max - min;
             let h = 60.
-                * if value.red() == max {
-                    (value.green() - value.blue()) / delta
-                } else if value.green() == max {
-                    2. + (value.blue() - value.red()) / delta
-                } else if value.blue() == max {
-                    4. + (value.red() - value.green()) / delta
+                * if value.red == max {
+                    (value.green - value.blue) / delta
+                } else if value.green == max {
+                    2. + (value.blue - value.red) / delta
+                } else if value.blue == max {
+                    4. + (value.red - value.green) / delta
                 } else {
                     0.
                 };
@@ -75,13 +113,13 @@ impl From<gdk::RGBA> for Hlsa {
             hue,
             lightness,
             saturation,
-            alpha: value.alpha(),
+            alpha: value.alpha,
         }
     }
 }
 
-impl From<Hlsa> for gdk::RGBA {
-    fn from(value: Hlsa) -> Self {
+impl From<Hlsa32F> for Rgba32F {
+    fn from(value: Hlsa32F) -> Self {
         if value.saturation == 0. {
             Self::new(value.lightness, value.lightness, value.lightness, value.alpha)
         } else {
@@ -92,7 +130,7 @@ impl From<Hlsa> for gdk::RGBA {
             };
             let m1 = 2. * value.lightness - m2;
 
-            let conv_color_from = |v: f64| {
+            let conv_color_from = |v: f32| {
                 // Ensures 'v' is in 0..360 by wrapping, not clamping.
                 let v = ((v % 360.) + 360.) % 360.;
                 if v < 60. {
