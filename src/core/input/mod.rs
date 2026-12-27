@@ -16,10 +16,10 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use calloop::LoopHandle;
-use smithay::{backend::input::InputTime, reexports::wayland_server::DisplayHandle};
+use smithay::{backend::input::InputTime, reexports::wayland_server::DisplayHandle, utils::SERIAL_COUNTER};
 
 use crate::{
-    backend::Backend,
+    backend::{Backend, KeyboardInputEvent, PointerInputEvent, SwitchInputEvent, TabletInputEvent, TouchInputEvent, TranslatedInput},
     core::{
         input::{keyboard::KeyboardState, pointer::PointerState},
         shell::WindowElement,
@@ -30,7 +30,6 @@ use crate::{
 mod actions;
 mod device;
 mod focus;
-mod input_handler;
 mod input_method;
 mod keyboard;
 mod pointer;
@@ -71,5 +70,151 @@ impl<BackendData: Backend + 'static> Xfwl4Core<BackendData> {
         let now = InputTime::now();
         window.props().last_user_interaction = Some(now);
         self.input_state.last_user_interaction = now;
+    }
+}
+
+impl<BackendData: Backend> Xfwl4State<BackendData> {
+    pub(crate) fn dispatch_translated_input(&mut self, input: TranslatedInput) {
+        let cancels_tap = matches!(
+            &input,
+            TranslatedInput::Pointer(
+                PointerInputEvent::Button { .. }
+                    | PointerInputEvent::Axis { .. }
+                    | PointerInputEvent::GestureSwipeBegin { .. }
+                    | PointerInputEvent::GestureSwipeUpdate { .. }
+                    | PointerInputEvent::GestureSwipeEnd { .. }
+                    | PointerInputEvent::GesturePinchBegin { .. }
+                    | PointerInputEvent::GesturePinchUpdate { .. }
+                    | PointerInputEvent::GesturePinchEnd { .. }
+                    | PointerInputEvent::GestureHoldBegin { .. }
+                    | PointerInputEvent::GestureHoldEnd { .. }
+            ) | TranslatedInput::Touch(TouchInputEvent::Down { .. } | TouchInputEvent::Up { .. } | TouchInputEvent::Cancel)
+                | TranslatedInput::Tablet(
+                    TabletInputEvent::ToolAxis(_)
+                        | TabletInputEvent::ToolTip(_)
+                        | TabletInputEvent::ToolButton(_)
+                        | TabletInputEvent::PadButton(_)
+                        | TabletInputEvent::PadRing(_)
+                        | TabletInputEvent::PadStrip(_)
+                )
+        );
+        if cancels_tap {
+            self.cancel_shortcut_tap_candidate();
+        }
+
+        match &input {
+            TranslatedInput::DeviceAdded(_) | TranslatedInput::DeviceRemoved(_) => {}
+            _ => self.core.notify_activity(&self.core.seat.clone()),
+        }
+
+        match input {
+            TranslatedInput::Keyboard(KeyboardInputEvent::Key { keycode, state, time }) => {
+                let serial = SERIAL_COUNTER.next_serial();
+                let resolution = self.on_keyboard_key(keycode, state, time, serial);
+                if let Some(action) = resolution.action {
+                    self.process_common_key_action(action, serial, time);
+                }
+            }
+            TranslatedInput::Pointer(PointerInputEvent::MotionRelative {
+                delta,
+                delta_unaccel,
+                time,
+            }) => {
+                self.on_pointer_motion_relative(delta, delta_unaccel, time);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::MotionAbsolute { position, time }) => {
+                self.on_pointer_motion_absolute(position, time);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::Button { button, state, time }) => {
+                self.on_pointer_button(button, state, time);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::Axis { frame }) => {
+                self.on_pointer_axis(frame);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::GestureSwipeBegin { time, fingers }) => {
+                self.on_gesture_swipe_begin(time, fingers);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::GestureSwipeUpdate { time, delta }) => {
+                self.on_gesture_swipe_update(time, delta);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::GestureSwipeEnd { time, cancelled }) => {
+                self.on_gesture_swipe_end(time, cancelled);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::GesturePinchBegin { time, fingers }) => {
+                self.on_gesture_pinch_begin(time, fingers);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::GesturePinchUpdate {
+                time,
+                delta,
+                scale,
+                rotation,
+            }) => {
+                self.on_gesture_pinch_update(time, delta, scale, rotation);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::GesturePinchEnd { time, cancelled }) => {
+                self.on_gesture_pinch_end(time, cancelled);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::GestureHoldBegin { time, fingers }) => {
+                self.on_gesture_hold_begin(time, fingers);
+            }
+            TranslatedInput::Pointer(PointerInputEvent::GestureHoldEnd { time, cancelled }) => {
+                self.on_gesture_hold_end(time, cancelled);
+            }
+            TranslatedInput::Touch(TouchInputEvent::Down {
+                slot,
+                position,
+                assigned_monitor,
+                time,
+            }) => {
+                self.on_touch_down(slot, position, assigned_monitor.as_deref(), time);
+            }
+            TranslatedInput::Touch(TouchInputEvent::Up { slot, time }) => {
+                self.on_touch_up(slot, time);
+            }
+            TranslatedInput::Touch(TouchInputEvent::Motion {
+                slot,
+                position,
+                assigned_monitor,
+                time,
+            }) => {
+                self.on_touch_motion(slot, position, assigned_monitor.as_deref(), time);
+            }
+            TranslatedInput::Touch(TouchInputEvent::Frame) => {
+                self.on_touch_frame();
+            }
+            TranslatedInput::Touch(TouchInputEvent::Cancel) => {
+                self.on_touch_cancel();
+            }
+            TranslatedInput::Tablet(TabletInputEvent::ToolProximity(data)) => {
+                self.on_tablet_tool_proximity(data);
+            }
+            TranslatedInput::Tablet(TabletInputEvent::ToolAxis(data)) => {
+                self.on_tablet_tool_axis(data);
+            }
+            TranslatedInput::Tablet(TabletInputEvent::ToolTip(data)) => {
+                self.on_tablet_tool_tip(data);
+            }
+            TranslatedInput::Tablet(TabletInputEvent::ToolButton(data)) => {
+                self.on_tablet_tool_button(data);
+            }
+            TranslatedInput::Tablet(TabletInputEvent::PadButton(data)) => {
+                self.on_tablet_pad_button(data);
+            }
+            TranslatedInput::Tablet(TabletInputEvent::PadRing(data)) => {
+                self.on_tablet_pad_ring(data);
+            }
+            TranslatedInput::Tablet(TabletInputEvent::PadStrip(data)) => {
+                self.on_tablet_pad_strip(data);
+            }
+            TranslatedInput::Switch(SwitchInputEvent { switch, state }) => {
+                self.on_switch(switch, state);
+            }
+            TranslatedInput::DeviceAdded(caps) => {
+                self.on_device_added(caps);
+            }
+            TranslatedInput::DeviceRemoved(caps) => {
+                self.on_device_removed(caps);
+            }
+        }
     }
 }
