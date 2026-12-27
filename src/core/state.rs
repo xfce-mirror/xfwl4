@@ -50,7 +50,7 @@ use std::{
     sync::Arc,
 };
 
-use anyhow::anyhow;
+use anyhow::{Context, anyhow};
 use calloop::EventSource;
 use pango::prelude::FontMapExt;
 use rustix::{io::FdFlags, process::Signal};
@@ -234,42 +234,38 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         stop_signal: LoopSignal,
         backend_data: BackendData,
         listen_on_socket: bool,
-    ) -> Xfwl4State<BackendData> {
+    ) -> anyhow::Result<Xfwl4State<BackendData>> {
         let dh = display.handle();
 
         let clock = Clock::new();
 
         // init wayland clients
         let socket_name = if listen_on_socket {
-            let source = ListeningSocketSource::new_auto().unwrap();
+            let source = ListeningSocketSource::new_auto()?;
             let socket_name = source.socket_name().to_string_lossy().into_owned();
-            handle
-                .insert_source(source, |client_stream, _, state| {
-                    if let Err(err) = state.core.display_handle.insert_client(
-                        client_stream,
-                        Arc::new(ClientState::new(false, state.core.client_disconnect_tx.clone())),
-                    ) {
-                        warn!("Failed to get credentials for new client: {err}");
-                    }
-                })
-                .expect("Failed to init wayland socket source");
+            handle.insert_source(source, |client_stream, _, state| {
+                if let Err(err) = state.core.display_handle.insert_client(
+                    client_stream,
+                    Arc::new(ClientState::new(false, state.core.client_disconnect_tx.clone())),
+                ) {
+                    warn!("Failed to get credentials for new client: {err}");
+                }
+            })?;
             info!(name = socket_name, "Listening on wayland socket");
             Some(socket_name)
         } else {
             None
         };
-        handle
-            .insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, data| {
-                profiling::scope!("dispatch_clients");
-                // SAFETY: we don't drop the display
-                unsafe {
-                    display.get_mut().dispatch_clients(data)?;
-                }
-                Ok(PostAction::Continue)
-            })
-            .expect("Failed to init wayland server source");
+        handle.insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, data| {
+            profiling::scope!("dispatch_clients");
+            // SAFETY: we don't drop the display
+            unsafe {
+                display.get_mut().dispatch_clients(data)?;
+            }
+            Ok(PostAction::Continue)
+        })?;
 
-        let (config, config_notifier) = Xfwl4Config::new(handle.clone()).expect("Failed to load initial config");
+        let (config, config_notifier) = Xfwl4Config::new(handle.clone()).context("Failed to load initial config")?;
         handle
             .insert_source(config_notifier, |event, _, state| {
                 if let channel::Event::Msg(property_name) = event {
@@ -289,7 +285,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     state.schedule_render();
                 }
             })
-            .expect("Failed to register xfconf xfwm4 source with event loop");
+            .map_err(calloop::Error::from)?;
 
         // init globals
         let compositor_state = CompositorState::new::<Self>(&dh);
@@ -339,7 +335,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let pointer = seat.add_pointer();
 
         seat.add_keyboard(XkbConfig::default(), DEFAULT_KEY_REPEAT_DELAY, DEFAULT_KEY_REPEAT_RATE)
-            .expect("Failed to initialize the keyboard")
+            .context("Failed to initialize the keyboard")?
             .set_compositor_side_repeat(true);
         let keyboard_config = KeyboardConfig::new(handle.clone());
         let input_state = InputState::new(&dh, handle.clone());
@@ -348,7 +344,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         IdleInhibitManagerState::new::<Self>(&dh);
 
         let ext_session_lock_state =
-            ExtSessionLockState::new::<BackendData>(&dh, handle.clone()).expect("Failed to initialize session lock state");
+            ExtSessionLockState::new::<BackendData>(&dh, handle.clone()).context("Failed to initialize session lock state")?;
 
         let foreign_toplevel_state = ForeignToplevelState::<BackendData>::new(&dh);
 
@@ -379,7 +375,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                 }
                 state.schedule_render();
             })
-            .unwrap();
+            .map_err(calloop::Error::from)?;
         let cursor_state = CursorState::new(cursor_theme, Rc::clone(&render_dirty));
 
         let accessibility_state = AccessibilityState::<BackendData>::new(&dh);
@@ -387,7 +383,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         let ui_settings = UiSettings::new(handle.clone());
         let icon_theme = FdoIconTheme::new(&ui_settings.icon_theme_name());
         let font_options = {
-            let mut options = gtk::cairo::FontOptions::new().expect("creating cairo FontOptions should not fail");
+            let mut options = gtk::cairo::FontOptions::new().context("failed to create cairo FontOptions")?;
             options.set_hint_metrics(gtk::cairo::HintMetrics::On);
             options.set_hint_style(ui_settings.hint_style());
             options.set_subpixel_order(ui_settings.subpixel_order());
@@ -398,7 +394,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
         let laptop_lid_state = get_laptop_lid_state();
 
-        let session_state = SessionState::new::<BackendData>(&dh, handle.clone()).expect("failed to initialize session state");
+        let session_state = SessionState::new::<BackendData>(&dh, handle.clone()).context("failed to initialize session state")?;
 
         let client_is_ui = |client: &Client| client.get_data::<ClientState>().is_some_and(|state| state.is_ui);
         let compositor_ui_state = CompositorUiState::new::<Self, _>(&dh, client_is_ui);
@@ -424,7 +420,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
                     }
                 }
             })
-            .expect("Failed to insert client disconnect source");
+            .map_err(calloop::Error::from)?;
 
         let mut state = Xfwl4State {
             backend: backend_data,
@@ -505,7 +501,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
             state.core.register_subprocess_env("WAYLAND_DISPLAY", socket_name);
         }
 
-        state
+        Ok(state)
     }
 
     pub fn init(&mut self) -> anyhow::Result<()> {
