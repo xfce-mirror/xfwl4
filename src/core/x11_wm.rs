@@ -1419,6 +1419,7 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
 
                     xw.set_xwm_cursor(self.core.cursor_state.cursor_theme_mut(), scale);
                     xw.xwayland_scale = scale;
+                    self.x11_update_xrm_xft();
 
                     self.schedule_render();
                 }
@@ -1478,12 +1479,13 @@ impl<BackendData: Backend + 'static> Xfwl4State<BackendData> {
         if let Some(xw) = self.core.xwayland_state.x11.as_ref() {
             let font_options = &self.core.decorations_resources.font_options();
             let hint = hint_style(font_options.hint_style());
+            let dpi = f64::from(self.core.ui_settings.font_dpi()) * xw.xwayland_scale;
             let values = [
                 ("Xft.antialias", antialias(font_options.antialias()).map(|a| a.to_owned())),
                 ("Xft.hinting", hint.map(|(h, _)| h.to_owned())),
                 ("Xft.hintstyle", hint.map(|(_, s)| s.to_owned())),
                 ("Xft.rgba", subpixel_order(font_options.subpixel_order()).map(|s| s.to_owned())),
-                ("Xft.dpi", Some(self.core.ui_settings.font_dpi().to_string())),
+                ("Xft.dpi", Some(dpi.to_string())),
             ];
             if let Err(err) = xw.update_resource_manager(values.into_iter().map(|(key, value)| (key.to_owned(), value))) {
                 tracing::warn!("Failed to update Xft settings in RESOURCE_MANAGER: {err}");
